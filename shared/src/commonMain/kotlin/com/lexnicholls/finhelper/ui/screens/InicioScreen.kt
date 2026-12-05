@@ -20,6 +20,7 @@ import com.lexnicholls.finhelper.LightbulbIcon
 import com.lexnicholls.finhelper.ScheduledPayment
 import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.domain.AccountDetailState
+import com.lexnicholls.finhelper.domain.calculateFinancialSummary
 import com.lexnicholls.finhelper.isDesktopPlatform
 import com.lexnicholls.finhelper.isNotificationListenerEnabled
 import com.lexnicholls.finhelper.openNotificationListenerSettings
@@ -58,6 +59,9 @@ fun InicioSectionDesktop(
             val (isSoon, _) = isDueSoon(p.dueDate)
             isSoon
         }
+    }
+    val summary = remember(accountDetailStates, allCdts, monthTransactions) {
+        calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions)
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -99,10 +103,10 @@ fun InicioSectionDesktop(
                         Text("Balance Neto", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = balance.formatCop(),
+                            text = summary.totalNetWorth.formatCop(),
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (balance >= 0) OLED_TEXT_PRIMARY else OLED_RED
+                            color = if (summary.totalNetWorth >= 0) OLED_TEXT_PRIMARY else OLED_RED
                         )
                     }
                 }
@@ -111,7 +115,7 @@ fun InicioSectionDesktop(
                         Text("Ingresos", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "+${totalIncome.formatCop()}",
+                            text = "+${summary.monthlyIncome.formatCop()}",
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = OLED_GREEN
@@ -123,7 +127,7 @@ fun InicioSectionDesktop(
                         Text("Gastos", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "-${totalExpenses.formatCop()}",
+                            text = "-${summary.monthlyExpenses.formatCop()}",
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = OLED_RED
@@ -303,11 +307,11 @@ fun InicioSectionMobile(
             onNext = onNextMonth
         )
 
-        SummaryCard(
-            balance = balance,
-            totalIncome = totalIncome,
-            totalExpenses = totalExpenses
-        )
+        val summary = remember(accountDetailStates, allCdts, monthTransactions) {
+            calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions)
+        }
+
+        SummaryCard(summary)
 
         if (monthTransactions.isEmpty()) {
             OledCard {

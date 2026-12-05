@@ -132,8 +132,8 @@ data class CdtItem(
 
 object Backend {
     val client = createSupabaseClient(
-        supabaseUrl = "https://YOUR_SUPABASE_PROJECT_ID.supabase.co",
-        supabaseKey = "YOUR_SUPABASE_ANON_KEY"
+        supabaseUrl = SupabaseConfig.URL,
+        supabaseKey = SupabaseConfig.ANON_KEY
     ) {
         defaultSerializer = KotlinXSerializer(Json {
             ignoreUnknownKeys = true

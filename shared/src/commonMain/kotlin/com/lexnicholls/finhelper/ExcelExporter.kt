@@ -1,5 +1,7 @@
 package com.lexnicholls.finhelper
 
+import com.lexnicholls.finhelper.domain.calculateFinancialSummary
+
 /**
  * Genera un archivo .xlsx válido en memoria (ByteArray) con la estructura visual
  * y fórmula estricta OpenXML de la plantilla histórica de FinHelper usando sharedStrings.xml.
@@ -377,8 +379,13 @@ private fun buildSheetXml(
         rightColStart = 7, rightTitle = "OTROS GASTOS", rightList = otross
     )
 
-    val totalExpensesSum = expenseTxs.sumOf { it.amount }
-    val netBalanceSum = totalIncomeSum - totalExpensesSum
+    val financialSummary = calculateFinancialSummary(
+        accountStates = emptyList(),
+        cdts = emptyList(),
+        monthTransactions = transactions
+    )
+    val totalExpensesSum = financialSummary.monthlyExpenses
+    val netBalanceSum = financialSummary.monthlyNetFlow
 
     val gastosFormulaStr = if (totalExpenseCellRefs.isNotEmpty()) "SUM(${totalExpenseCellRefs.joinToString(",")})" else "0"
     grid.setCell(6, 6, CellSpec(formula = gastosFormulaStr, value = totalExpensesSum.toString(), styleIndex = 9))

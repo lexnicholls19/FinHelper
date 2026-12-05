@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lexnicholls.finhelper.CdtItem
 import com.lexnicholls.finhelper.PlusIcon
+import com.lexnicholls.finhelper.domain.calculateCdtProgressSummary
+import com.lexnicholls.finhelper.domain.calculateCdtsOverview
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.todayDateString
 import com.lexnicholls.finhelper.util.*
@@ -34,19 +36,16 @@ fun CdtCard(
     onRedeem: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val progressInfo = remember(cdt.startDate, cdt.endDate) {
-        calculateCdtProgress(cdt.startDate, cdt.endDate)
+    val summary = remember(cdt) {
+        calculateCdtProgressSummary(cdt)
     }
-    val estimatedReturn = remember(cdt.principalAmount, cdt.annualRate, cdt.termDays) {
-        calculateCdtEstimatedReturn(cdt.principalAmount, cdt.annualRate, cdt.termDays)
-    }
-    val pctInt = (progressInfo.progressFraction * 100).toInt()
+    val pctInt = (summary.progressFraction * 100).toInt()
 
     Surface(
         modifier = Modifier.width(260.dp),
         shape = RoundedCornerShape(12.dp),
         color = OLED_SURFACE,
-        border = BorderStroke(1.dp, if (progressInfo.isMatured) OLED_GREEN.copy(alpha = 0.5f) else OLED_BORDER)
+        border = BorderStroke(1.dp, if (summary.isMatured) OLED_GREEN.copy(alpha = 0.5f) else OLED_BORDER)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -73,13 +72,13 @@ fun CdtCard(
                 }
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = if (progressInfo.isMatured) OLED_GREEN.copy(alpha = 0.2f) else Color(0xFF3B82F6).copy(alpha = 0.2f)
+                    color = if (summary.isMatured) OLED_GREEN.copy(alpha = 0.2f) else Color(0xFF3B82F6).copy(alpha = 0.2f)
                 ) {
                     Text(
                         text = "${cdt.termDays} días · ${cdt.annualRate}% E.A.",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (progressInfo.isMatured) OLED_GREEN else Color(0xFF60A5FA),
+                        color = if (summary.isMatured) OLED_GREEN else Color(0xFF60A5FA),
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -101,7 +100,7 @@ fun CdtCard(
                         color = OLED_TEXT_PRIMARY
                     )
                     Text(
-                        text = estimatedReturn.formatCop(),
+                        text = summary.estimatedReturn.formatCop(),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         color = OLED_GREEN
@@ -115,10 +114,10 @@ fun CdtCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (progressInfo.isMatured) "Vencido · Listo para redimir"
-                               else "Faltan ${progressInfo.remainingDays} días · Vence ${cdt.endDate}",
+                        text = if (summary.isMatured) "Vencido · Listo para redimir"
+                               else "Faltan ${summary.remainingDays} días · Vence ${cdt.endDate}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (progressInfo.isMatured) OLED_GREEN else OLED_TEXT_MUTED,
+                        color = if (summary.isMatured) OLED_GREEN else OLED_TEXT_MUTED,
                         fontSize = 10.sp
                     )
                     Text(
@@ -130,12 +129,12 @@ fun CdtCard(
                     )
                 }
                 LinearProgressIndicator(
-                    progress = { progressInfo.progressFraction },
+                    progress = { summary.progressFraction },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp)),
-                    color = if (progressInfo.isMatured) OLED_GREEN else Color(0xFF3B82F6),
+                    color = if (summary.isMatured) OLED_GREEN else Color(0xFF3B82F6),
                     trackColor = Color(0xFF27272A)
                 )
             }
@@ -157,7 +156,7 @@ fun CdtCard(
                     Button(
                         onClick = onRedeem,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (progressInfo.isMatured) OLED_GREEN else Color(0xFF27272A),
+                            containerColor = if (summary.isMatured) OLED_GREEN else Color(0xFF27272A),
                             contentColor = Color.White
                         ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
@@ -165,7 +164,7 @@ fun CdtCard(
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = if (progressInfo.isMatured) "Redimir" else "Redimir ya",
+                            text = if (summary.isMatured) "Redimir" else "Redimir ya",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -195,13 +194,12 @@ fun CdtsSummaryCard(
     onDeleteCdt: (Long) -> Unit,
     onOpenAddCdt: () -> Unit
 ) {
-    val activeCdts = remember(cdts) { cdts.filter { it.status == "ACTIVE" } }
-    if (activeCdts.isEmpty() && cdts.isEmpty()) return
+    val overview = remember(cdts) { calculateCdtsOverview(cdts) }
+    if (overview.activeCdts.isEmpty() && cdts.isEmpty()) return
 
-    val totalInvested = remember(activeCdts) { activeCdts.sumOf { it.principalAmount } }
-    val totalProjected = remember(activeCdts) {
-        activeCdts.sumOf { calculateCdtEstimatedReturn(it.principalAmount, it.annualRate, it.termDays) }
-    }
+    val totalInvested = overview.totalInvested
+    val totalProjected = overview.totalProjectedReturn
+    val activeCdts = overview.activeCdts.map { it.cdt }
 
     OledCard {
         Column(

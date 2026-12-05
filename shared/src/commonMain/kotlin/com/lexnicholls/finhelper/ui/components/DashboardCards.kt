@@ -23,8 +23,20 @@ import com.lexnicholls.finhelper.AccountItem
 import com.lexnicholls.finhelper.StarIcon
 import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.domain.AccountDetailState
+import com.lexnicholls.finhelper.domain.FinancialSummary
+import com.lexnicholls.finhelper.domain.calculateCategoryExpenses
+import com.lexnicholls.finhelper.domain.calculateMonthlyEvolution
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.util.*
+
+@Composable
+fun SummaryCard(summary: FinancialSummary) {
+    SummaryCard(
+        balance = summary.totalNetWorth,
+        totalIncome = summary.monthlyIncome,
+        totalExpenses = summary.monthlyExpenses
+    )
+}
 
 @Composable
 fun SummaryCard(balance: Double, totalIncome: Double, totalExpenses: Double) {
@@ -188,21 +200,15 @@ fun CategoryBreakdownCard(
     monthTransactions: List<Transaction>,
     onOpenAddTx: () -> Unit
 ) {
-    val expenses = monthTransactions.filter { it.type == "EXPENSE" }
-    val totalExpense = expenses.sumOf { it.amount }
-
-    val categoryGrouped = remember(expenses) {
-        expenses.groupBy { it.category }
-            .mapValues { entry -> entry.value.sumOf { it.amount } }
-            .toList()
-            .sortedByDescending { it.second }
+    val (totalExpense, breakdown) = remember(monthTransactions) {
+        calculateCategoryExpenses(monthTransactions)
     }
 
     OledCard {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Gastos por Categoría", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = OLED_TEXT_PRIMARY)
 
-            if (totalExpense == 0.0) {
+            if (totalExpense <= 0.0) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -219,17 +225,17 @@ fun CategoryBreakdownCard(
                     }
                 }
             } else {
-                categoryGrouped.forEachIndexed { index, (cat, amount) ->
-                    val pct = (amount / totalExpense) * 100
+                breakdown.forEachIndexed { index, item ->
+                    val pct = item.percentage
                     val color = CATEGORY_COLORS[index % CATEGORY_COLORS.size]
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
-                                Text(cat, style = MaterialTheme.typography.bodySmall, color = OLED_TEXT_PRIMARY)
+                                Text(item.category, style = MaterialTheme.typography.bodySmall, color = OLED_TEXT_PRIMARY)
                             }
-                            Text("${formatPctOneDec(pct)}% (${amount.formatCop()})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = OLED_TEXT_PRIMARY)
+                            Text("${formatPctOneDec(pct)}% (${item.amount.formatCop()})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = OLED_TEXT_PRIMARY)
                         }
                         LinearProgressIndicator(
                             progress = { (pct / 100).toFloat() },
@@ -247,27 +253,8 @@ fun CategoryBreakdownCard(
 @Composable
 fun Evolution6MonthsCard(allTransactions: List<Transaction>, currentYear: Int, currentMonth: Int) {
     val last6Months = remember(allTransactions, currentYear, currentMonth) {
-        val list = mutableListOf<Triple<String, Double, Double>>()
-        var y = currentYear
-        var m = currentMonth
-        for (i in 0 until 6) {
-            val label = "${MONTH_SHORT_NAMES[m - 1]} ${y.toString().takeLast(2)}"
-            val mTransactions = allTransactions.filter { tx ->
-                val ym = parseYearMonth(tx.date)
-                ym != null && ym.first == y && ym.second == m
-            }
-            val inc = mTransactions.filter { it.type == "INCOME" }.sumOf { it.amount }
-            val exp = mTransactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
-            list.add(0, Triple(label, inc, exp))
-
-            if (m == 1) {
-                m = 12
-                y--
-            } else {
-                m--
-            }
-        }
-        list
+        calculateMonthlyEvolution(allTransactions, currentYear, currentMonth, 6)
+            .map { Triple(it.label, it.income, it.expense) }
     }
 
     OledCard {

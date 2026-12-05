@@ -24,6 +24,7 @@ import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.WalletIcon
 import com.lexnicholls.finhelper.domain.AccountDetailState
 import com.lexnicholls.finhelper.domain.calculateAccountDetails
+import com.lexnicholls.finhelper.domain.calculateFinancialSummary
 import com.lexnicholls.finhelper.domain.getAccountItemForName
 import com.lexnicholls.finhelper.getPreference
 import com.lexnicholls.finhelper.savePreference
@@ -83,9 +84,6 @@ fun MainScreen(userEmail: String) {
     val allPockets by Backend.getPocketsFlow().collectAsState(initial = emptyList())
     val allCdts by Backend.getCdtsFlow().collectAsState(initial = emptyList())
 
-    val activeCdts = remember(allCdts) { allCdts.filter { it.status == "ACTIVE" } }
-    val cdtsTotalPrincipal = remember(activeCdts) { activeCdts.sumOf { it.principalAmount } }
-
     val (initialYear, initialMonth) = remember {
         parseYearMonth(todayDateString()) ?: Pair(2026, 3)
     }
@@ -133,9 +131,6 @@ fun MainScreen(userEmail: String) {
         }
     }
 
-    val totalExpenses = monthTransactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
-    val totalIncome = monthTransactions.filter { it.type == "INCOME" }.sumOf { it.amount }
-
     val accountDetailStates = remember(allTransactions, activeAccounts, accountItems, allPockets, selectedYear, selectedMonth, userEmail) {
         activeAccounts.map { accName ->
             val item = getAccountItemForName(accName, accountItems, userEmail)
@@ -147,12 +142,13 @@ fun MainScreen(userEmail: String) {
         }
     }
 
-    val netBalance = remember(accountDetailStates, cdtsTotalPrincipal) {
-        accountDetailStates.sumOf { state ->
-            if (state.account.type == "CREDIT") -state.usedCredit
-            else state.totalWithPockets
-        } + cdtsTotalPrincipal
+    val financialSummary = remember(accountDetailStates, allCdts, monthTransactions) {
+        calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions)
     }
+
+    val totalExpenses = financialSummary.monthlyExpenses
+    val totalIncome = financialSummary.monthlyIncome
+    val netBalance = financialSummary.totalNetWorth
 
     fun handlePrevMonth() {
         if (selectedMonth == 1) {
