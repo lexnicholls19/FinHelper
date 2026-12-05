@@ -1,0 +1,51 @@
+# Gradle & Kotlin
+.gradle/
+.kotlin/
+**/build/
+!src/**/build/
+build/
+
+# IDE & Tooling
+.idea/
+*.iml
+xcuserdata
+.DS_Store
+captures
+.externalNativeBuild
+.cxx
+
+# Local Properties & Secrets
+local.properties
+*.env
+
+# Keystores & Certificates
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# Binaries & Installers
+*.msi
+*.exe
+*.dmg
+*.deb
+*.pkg
+
+# Local Database & User Data Backups
+*.db
+*.sqlite
+*.sqlite3
+*_backup.json
+user_data.json
+*.json.bak
+
+# Xcode / Apple
+*.xcodeproj/*
+!*.xcodeproj/project.pbxproj
+!*.xcodeproj/xcshareddata/
+!*.xcodeproj/project.xcworkspace/
+!*.xcworkspace/contents.xcworkspacedata
+**/xcshareddata/WorkspaceSettings.xcsettings
+
+# Node / JS
+node_modules/
