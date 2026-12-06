@@ -110,9 +110,10 @@ fun TransactionFormDialog(
 
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Monto ($)", color = OLED_TEXT_MUTED) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -246,9 +247,10 @@ fun ScheduledPaymentFormDialog(
 
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Monto ($)", color = OLED_TEXT_MUTED) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -424,10 +426,11 @@ fun AccountFormDialog(
                 if (type == "CREDIT") {
                     OutlinedTextField(
                         value = creditLimitText,
-                        onValueChange = { creditLimitText = it },
+                        onValueChange = { creditLimitText = it.filter { ch -> ch.isDigit() } },
                         label = { Text("Cupo total ($)", color = OLED_TEXT_MUTED) },
                         placeholder = { Text("Ej: 2000000") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = OLED_BG,
@@ -443,10 +446,11 @@ fun AccountFormDialog(
 
                 OutlinedTextField(
                     value = initialBalanceText,
-                    onValueChange = { initialBalanceText = it },
+                    onValueChange = { initialBalanceText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Saldo inicial ($)", color = OLED_TEXT_MUTED) },
                     placeholder = { Text("Ej: 500000") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = OLED_BG,

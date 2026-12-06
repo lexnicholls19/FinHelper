@@ -20,10 +20,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lexnicholls.finhelper.CdtItem
 import com.lexnicholls.finhelper.PlusIcon
+import com.lexnicholls.finhelper.domain.calculateCdtProgressSummary
+import com.lexnicholls.finhelper.domain.calculateCdtsOverview
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.todayDateString
 import com.lexnicholls.finhelper.util.*
@@ -34,19 +37,16 @@ fun CdtCard(
     onRedeem: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val progressInfo = remember(cdt.startDate, cdt.endDate) {
-        calculateCdtProgress(cdt.startDate, cdt.endDate)
+    val summary = remember(cdt) {
+        calculateCdtProgressSummary(cdt)
     }
-    val estimatedReturn = remember(cdt.principalAmount, cdt.annualRate, cdt.termDays) {
-        calculateCdtEstimatedReturn(cdt.principalAmount, cdt.annualRate, cdt.termDays)
-    }
-    val pctInt = (progressInfo.progressFraction * 100).toInt()
+    val pctInt = (summary.progressFraction * 100).toInt()
 
     Surface(
         modifier = Modifier.width(260.dp),
         shape = RoundedCornerShape(12.dp),
         color = OLED_SURFACE,
-        border = BorderStroke(1.dp, if (progressInfo.isMatured) OLED_GREEN.copy(alpha = 0.5f) else OLED_BORDER)
+        border = BorderStroke(1.dp, if (summary.isMatured) OLED_GREEN.copy(alpha = 0.5f) else OLED_BORDER)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -73,13 +73,13 @@ fun CdtCard(
                 }
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = if (progressInfo.isMatured) OLED_GREEN.copy(alpha = 0.2f) else Color(0xFF3B82F6).copy(alpha = 0.2f)
+                    color = if (summary.isMatured) OLED_GREEN.copy(alpha = 0.2f) else Color(0xFF3B82F6).copy(alpha = 0.2f)
                 ) {
                     Text(
                         text = "${cdt.termDays} días · ${cdt.annualRate}% E.A.",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (progressInfo.isMatured) OLED_GREEN else Color(0xFF60A5FA),
+                        color = if (summary.isMatured) OLED_GREEN else Color(0xFF60A5FA),
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -101,7 +101,7 @@ fun CdtCard(
                         color = OLED_TEXT_PRIMARY
                     )
                     Text(
-                        text = estimatedReturn.formatCop(),
+                        text = summary.estimatedReturn.formatCop(),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         color = OLED_GREEN
@@ -115,10 +115,10 @@ fun CdtCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (progressInfo.isMatured) "Vencido · Listo para redimir"
-                               else "Faltan ${progressInfo.remainingDays} días · Vence ${cdt.endDate}",
+                        text = if (summary.isMatured) "Vencido · Listo para redimir"
+                               else "Faltan ${summary.remainingDays} días · Vence ${cdt.endDate}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (progressInfo.isMatured) OLED_GREEN else OLED_TEXT_MUTED,
+                        color = if (summary.isMatured) OLED_GREEN else OLED_TEXT_MUTED,
                         fontSize = 10.sp
                     )
                     Text(
@@ -130,12 +130,12 @@ fun CdtCard(
                     )
                 }
                 LinearProgressIndicator(
-                    progress = { progressInfo.progressFraction },
+                    progress = { summary.progressFraction },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp)),
-                    color = if (progressInfo.isMatured) OLED_GREEN else Color(0xFF3B82F6),
+                    color = if (summary.isMatured) OLED_GREEN else Color(0xFF3B82F6),
                     trackColor = Color(0xFF27272A)
                 )
             }
@@ -157,7 +157,7 @@ fun CdtCard(
                     Button(
                         onClick = onRedeem,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (progressInfo.isMatured) OLED_GREEN else Color(0xFF27272A),
+                            containerColor = if (summary.isMatured) OLED_GREEN else Color(0xFF27272A),
                             contentColor = Color.White
                         ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
@@ -165,7 +165,7 @@ fun CdtCard(
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = if (progressInfo.isMatured) "Redimir" else "Redimir ya",
+                            text = if (summary.isMatured) "Redimir" else "Redimir ya",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -195,13 +195,12 @@ fun CdtsSummaryCard(
     onDeleteCdt: (Long) -> Unit,
     onOpenAddCdt: () -> Unit
 ) {
-    val activeCdts = remember(cdts) { cdts.filter { it.status == "ACTIVE" } }
-    if (activeCdts.isEmpty() && cdts.isEmpty()) return
+    val overview = remember(cdts) { calculateCdtsOverview(cdts) }
+    if (overview.activeCdts.isEmpty() && cdts.isEmpty()) return
 
-    val totalInvested = remember(activeCdts) { activeCdts.sumOf { it.principalAmount } }
-    val totalProjected = remember(activeCdts) {
-        activeCdts.sumOf { calculateCdtEstimatedReturn(it.principalAmount, it.annualRate, it.termDays) }
-    }
+    val totalInvested = overview.totalInvested
+    val totalProjected = overview.totalProjectedReturn
+    val activeCdts = overview.activeCdts.map { it.cdt }
 
     OledCard {
         Column(
@@ -384,26 +383,27 @@ fun CdtFormDialog(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it },
-                        label = { Text("Monto invertido ($)", color = OLED_TEXT_MUTED) },
+                        onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Monto ($)", color = OLED_TEXT_MUTED, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         placeholder = { Text("Ej: 1000000") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = OLED_BG, unfocusedContainerColor = OLED_BG,
                             focusedBorderColor = OLED_GREEN, unfocusedBorderColor = OLED_BORDER,
                             focusedTextColor = OLED_TEXT_PRIMARY, unfocusedTextColor = OLED_TEXT_PRIMARY
                         ),
-                        modifier = Modifier.weight(1.2f)
+                        modifier = Modifier.weight(1.35f)
                     )
 
                     OutlinedTextField(
                         value = rateText,
                         onValueChange = { rateText = it },
-                        label = { Text("Tasa E.A. (%)", color = OLED_TEXT_MUTED) },
+                        label = { Text("Tasa E.A. (%)", color = OLED_TEXT_MUTED, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         placeholder = { Text("Ej: 10.5") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -412,7 +412,7 @@ fun CdtFormDialog(
                             focusedBorderColor = OLED_GREEN, unfocusedBorderColor = OLED_BORDER,
                             focusedTextColor = OLED_TEXT_PRIMARY, unfocusedTextColor = OLED_TEXT_PRIMARY
                         ),
-                        modifier = Modifier.weight(0.8f)
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
@@ -431,31 +431,43 @@ fun CdtFormDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Plazo en días:", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        quickTerms.forEach { d ->
-                            val isSel = !isCustomTerm && selectedTermDays == d
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (isSel) OLED_GREEN.copy(alpha = 0.2f) else OLED_BG,
-                                border = BorderStroke(1.dp, if (isSel) OLED_GREEN else OLED_BORDER),
-                                modifier = Modifier.clickable {
-                                    isCustomTerm = false
-                                    selectedTermDays = d
-                                    if (name.startsWith("CDT")) {
-                                        name = "CDT $selectedAccount ${d}d"
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        quickTerms.chunked(3).forEach { rowTerms ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowTerms.forEach { d ->
+                                    val isSel = !isCustomTerm && selectedTermDays == d
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (isSel) OLED_GREEN.copy(alpha = 0.2f) else OLED_BG,
+                                        border = BorderStroke(1.dp, if (isSel) OLED_GREEN else OLED_BORDER),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                isCustomTerm = false
+                                                selectedTermDays = d
+                                                if (name.startsWith("CDT")) {
+                                                    name = "CDT $selectedAccount ${d}d"
+                                                }
+                                            }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${d}d",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSel) OLED_GREEN else OLED_TEXT_PRIMARY,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
-                            ) {
-                                Text(
-                                    text = "${d}d",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSel) OLED_GREEN else OLED_TEXT_PRIMARY,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                )
                             }
                         }
                     }
@@ -586,10 +598,11 @@ fun RedeemCdtDialog(
                 )
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Monto final recibido ($)", color = OLED_TEXT_MUTED) },
                     placeholder = { Text("Ej: ${estimatedReturn.formatCop()}") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = OLED_BG, unfocusedContainerColor = OLED_BG,

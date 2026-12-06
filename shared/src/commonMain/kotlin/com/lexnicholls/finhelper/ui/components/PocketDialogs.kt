@@ -202,10 +202,11 @@ fun CreateEditPocketDialog(
 
                 OutlinedTextField(
                     value = initialBalanceText,
-                    onValueChange = { initialBalanceText = it },
+                    onValueChange = { initialBalanceText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Saldo inicial ($)", color = OLED_TEXT_MUTED) },
                     placeholder = { Text("Ej: 100000") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = OLED_BG,
@@ -220,10 +221,11 @@ fun CreateEditPocketDialog(
 
                 OutlinedTextField(
                     value = targetAmountText,
-                    onValueChange = { targetAmountText = it },
+                    onValueChange = { targetAmountText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Meta opcional ($)", color = OLED_TEXT_MUTED) },
                     placeholder = { Text("Ej: 2000000") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = OLED_BG,
@@ -372,10 +374,11 @@ fun PocketActionDialog(
 
                     OutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it },
+                        onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
                         label = { Text("Monto ($)", color = OLED_TEXT_MUTED) },
                         placeholder = { Text("Ej: 50000") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = OLED_BG,

@@ -11,18 +11,21 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.selectAsFlow
 import io.github.jan.supabase.auth.FlowType
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import io.github.jan.supabase.serializer.KotlinXSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.coroutines.cancellation.CancellationException
 
 @Serializable
 data class Transaction(
@@ -64,11 +67,6 @@ data class UserProfile(
     @SerialName("display_name")
     val displayName: String
 )
-
-// SQL Migration script for Supabase:
-// ALTER TABLE accounts ADD COLUMN IF NOT EXISTS type text NOT NULL DEFAULT 'DEBIT';
-// ALTER TABLE accounts ADD COLUMN IF NOT EXISTS credit_limit numeric DEFAULT 0;
-// UPDATE accounts SET type = 'CREDIT' WHERE name ILIKE '%tarjeta%crédito%' OR name ILIKE '%tarjeta de credito%' OR name ILIKE '%credit%';
 
 @Serializable
 data class AccountItem(
@@ -132,8 +130,8 @@ data class CdtItem(
 
 object Backend {
     val client = createSupabaseClient(
-        supabaseUrl = "https://YOUR_SUPABASE_PROJECT_ID.supabase.co",
-        supabaseKey = "YOUR_SUPABASE_ANON_KEY"
+        supabaseUrl = SupabaseConfig.URL,
+        supabaseKey = SupabaseConfig.ANON_KEY
     ) {
         defaultSerializer = KotlinXSerializer(Json {
             ignoreUnknownKeys = true
@@ -148,6 +146,8 @@ object Backend {
         install(Realtime)
     }
 
+    private val backendScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     suspend fun signInWithGoogle() {
         client.auth.signInWith(Google)
     }
@@ -160,31 +160,145 @@ object Backend {
 
     val sessionStatus: Flow<SessionStatus> = client.auth.sessionStatus
 
-    private val transactionsRefreshTrigger = MutableStateFlow(0)
-    private val scheduledPaymentsRefreshTrigger = MutableStateFlow(0)
-    private val pocketsRefreshTrigger = MutableStateFlow(0)
-    private val cdtsRefreshTrigger = MutableStateFlow(0)
+    private val _transactions = MutableStateFlow<List<Transaction>>(emptyList())
+    val transactions: StateFlow<List<Transaction>> = _transactions.asStateFlow()
+
+    private val _scheduledPayments = MutableStateFlow<List<ScheduledPayment>>(emptyList())
+    val scheduledPayments: StateFlow<List<ScheduledPayment>> = _scheduledPayments.asStateFlow()
+
+    private val _pockets = MutableStateFlow<List<AccountPocket>>(emptyList())
+    val pockets: StateFlow<List<AccountPocket>> = _pockets.asStateFlow()
+
+    private val _cdts = MutableStateFlow<List<CdtItem>>(emptyList())
+    val cdts: StateFlow<List<CdtItem>> = _cdts.asStateFlow()
+
+    fun getTransactionsFlow(): Flow<List<Transaction>> = transactions
+    fun getScheduledPaymentsFlow(): Flow<List<ScheduledPayment>> = scheduledPayments
+    fun getPocketsFlow(): Flow<List<AccountPocket>> = pockets
+    fun getCdtsFlow(): Flow<List<CdtItem>> = cdts
+
+    private var isRefreshingTransactions = false
+    private var isRefreshingScheduledPayments = false
+    private var isRefreshingPockets = false
+    private var isRefreshingCdts = false
+
+    suspend fun refreshTransactions(force: Boolean = false) {
+        if (isRefreshingTransactions && !force) return
+        isRefreshingTransactions = true
+        try {
+            val list = getTransactions()
+            _transactions.value = list
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            println("Error fetching transactions: ${e.message}")
+        } finally {
+            isRefreshingTransactions = false
+        }
+    }
+
+    suspend fun refreshScheduledPayments(force: Boolean = false) {
+        if (isRefreshingScheduledPayments && !force) return
+        isRefreshingScheduledPayments = true
+        try {
+            val list = client.from("scheduled_payments").select().decodeList<ScheduledPayment>()
+            _scheduledPayments.value = list
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            println("Error fetching scheduled payments: ${e.message}")
+        } finally {
+            isRefreshingScheduledPayments = false
+        }
+    }
+
+    suspend fun refreshPockets(userEmail: String = currentUserEmail() ?: "", force: Boolean = false) {
+        if (isRefreshingPockets && !force) return
+        isRefreshingPockets = true
+        try {
+            val list = if (userEmail.isNotBlank()) {
+                getPocketsForUser(userEmail)
+            } else {
+                client.from("account_pockets").select().decodeList<AccountPocket>()
+            }
+            _pockets.value = list
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            println("Error fetching pockets: ${e.message}")
+        } finally {
+            isRefreshingPockets = false
+        }
+    }
+
+    suspend fun refreshCdts(userEmail: String = currentUserEmail() ?: "", force: Boolean = false) {
+        if (isRefreshingCdts && !force) return
+        isRefreshingCdts = true
+        try {
+            val list = if (userEmail.isNotBlank()) {
+                getCdtsForUser(userEmail)
+            } else {
+                client.from("cdts").select().decodeList<CdtItem>()
+            }
+            _cdts.value = list
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            println("Error fetching CDTs: ${e.message}")
+        } finally {
+            isRefreshingCdts = false
+        }
+    }
+
+    suspend fun refreshAllData() {
+        val email = currentUserEmail() ?: ""
+        refreshTransactions(force = true)
+        refreshScheduledPayments(force = true)
+        refreshPockets(email, force = true)
+        refreshCdts(email, force = true)
+    }
+
+    init {
+        startRealtimeSubscriptions()
+    }
+
+    @OptIn(SupabaseExperimental::class)
+    private fun startRealtimeSubscriptions() {
+        backendScope.launch {
+            try {
+                client.from("transactions").selectAsFlow(Transaction::id).collect { list ->
+                    _transactions.value = list.sortedWith(
+                        compareByDescending<Transaction> { it.date }
+                            .thenByDescending { it.id ?: Long.MAX_VALUE }
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+
+        backendScope.launch {
+            try {
+                client.from("scheduled_payments").selectAsFlow(ScheduledPayment::id).collect { list ->
+                    _scheduledPayments.value = list
+                }
+            } catch (_: Exception) {}
+        }
+
+        backendScope.launch {
+            try {
+                client.from("account_pockets").selectAsFlow(AccountPocket::id).collect { list ->
+                    _pockets.value = list
+                }
+            } catch (_: Exception) {}
+        }
+
+        backendScope.launch {
+            try {
+                client.from("cdts").selectAsFlow(CdtItem::id).collect { list ->
+                    _cdts.value = list
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
     suspend fun getTransactions(): List<Transaction> {
         return client.from("transactions").select().decodeList<Transaction>()
             .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id ?: Long.MAX_VALUE })
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class, SupabaseExperimental::class)
-    fun getTransactionsFlow(): Flow<List<Transaction>> {
-        return transactionsRefreshTrigger.flatMapLatest {
-            flow {
-                val list = try {
-                    getTransactions()
-                } catch (_: Exception) {
-                    emptyList<Transaction>()
-                }
-                emit(list)
-                try {
-                    emitAll(client.from("transactions").selectAsFlow(Transaction::id))
-                } catch (_: Exception) {}
-            }
-        }
     }
 
     suspend fun addTransaction(transaction: Transaction) {
@@ -206,7 +320,7 @@ object Backend {
                 }
             }
             client.from("transactions").insert(insertJson)
-            transactionsRefreshTrigger.value++
+            refreshTransactions(force = true)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -234,7 +348,7 @@ object Backend {
                     eq("id", id)
                 }
             }
-            transactionsRefreshTrigger.value++
+            refreshTransactions(force = true)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -247,26 +361,9 @@ object Backend {
                     eq("id", id)
                 }
             }
-            transactionsRefreshTrigger.value++
+            refreshTransactions(force = true)
         } catch (e: Exception) {
             e.printStackTrace()
-        }
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class, SupabaseExperimental::class)
-    fun getScheduledPaymentsFlow(): Flow<List<ScheduledPayment>> {
-        return scheduledPaymentsRefreshTrigger.flatMapLatest {
-            flow {
-                val list = try {
-                    client.from("scheduled_payments").select().decodeList<ScheduledPayment>()
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                emit(list)
-                try {
-                    emitAll(client.from("scheduled_payments").selectAsFlow(ScheduledPayment::id))
-                } catch (_: Exception) {}
-            }
         }
     }
 
@@ -291,7 +388,7 @@ object Backend {
                 }
             }
             client.from("scheduled_payments").insert(insertJson)
-            scheduledPaymentsRefreshTrigger.value++
+            refreshScheduledPayments(force = true)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -321,7 +418,7 @@ object Backend {
                     eq("id", id)
                 }
             }
-            scheduledPaymentsRefreshTrigger.value++
+            refreshScheduledPayments(force = true)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -334,7 +431,7 @@ object Backend {
                     eq("id", id)
                 }
             }
-            scheduledPaymentsRefreshTrigger.value++
+            refreshScheduledPayments(force = true)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -482,7 +579,6 @@ object Backend {
         } catch (_: Exception) {}
     }
 
-
     suspend fun deleteAccount(id: Long) {
         try {
             client.from("accounts").delete {
@@ -507,28 +603,6 @@ object Backend {
                 }
             }
         } catch (_: Exception) {}
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class, SupabaseExperimental::class)
-    fun getPocketsFlow(): Flow<List<AccountPocket>> {
-        return pocketsRefreshTrigger.flatMapLatest {
-            flow {
-                val userEmail = currentUserEmail() ?: ""
-                val list = if (userEmail.isNotBlank()) {
-                    getPocketsForUser(userEmail)
-                } else {
-                    try {
-                        client.from("account_pockets").select().decodeList<AccountPocket>()
-                    } catch (_: Exception) {
-                        emptyList<AccountPocket>()
-                    }
-                }
-                emit(list)
-                try {
-                    emitAll(client.from("account_pockets").selectAsFlow(AccountPocket::id))
-                } catch (_: Exception) {}
-            }
-        }
     }
 
     suspend fun getPocketsForUser(email: String): List<AccountPocket> {
@@ -560,7 +634,7 @@ object Backend {
                 put("color_hex", pocket.colorHex)
             }
             client.from("account_pockets").insert(insertJson)
-            pocketsRefreshTrigger.value++
+            refreshPockets(finalOwnerEmail, force = true)
         } catch (e: Exception) {
             println("Error adding pocket: ${e.message}")
             e.printStackTrace()
@@ -584,7 +658,7 @@ object Backend {
                     eq("id", id)
                 }
             }
-            pocketsRefreshTrigger.value++
+            refreshPockets(pocket.ownerEmail, force = true)
         } catch (e: Exception) {
             println("Error updating pocket: ${e.message}")
             e.printStackTrace()
@@ -598,34 +672,10 @@ object Backend {
                     eq("id", id)
                 }
             }
-            pocketsRefreshTrigger.value++
+            refreshPockets(force = true)
         } catch (e: Exception) {
             println("Error deleting pocket: ${e.message}")
             e.printStackTrace()
-        }
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class, SupabaseExperimental::class)
-    fun getCdtsFlow(): Flow<List<CdtItem>> {
-        return cdtsRefreshTrigger.flatMapLatest {
-            flow {
-                val userEmail = currentUserEmail() ?: ""
-                val list = if (userEmail.isNotBlank()) {
-                    getCdtsForUser(userEmail)
-                } else {
-                    try {
-                        client.from("cdts").select().decodeList<CdtItem>()
-                    } catch (_: Exception) {
-                        emptyList<CdtItem>()
-                    }
-                }
-                emit(list)
-                try {
-                    emitAll(client.from("cdts").selectAsFlow(CdtItem::id))
-                } catch (_: Exception) {
-                    kotlinx.coroutines.delay(5000)
-                }
-            }
         }
     }
 
@@ -661,7 +711,7 @@ object Backend {
                 put("status", cdt.status)
             }
             client.from("cdts").insert(insertJson)
-            cdtsRefreshTrigger.value++
+            refreshCdts(finalOwnerEmail, force = true)
 
             if (deductFromAccount && cdt.principalAmount > 0) {
                 addTransaction(
@@ -691,7 +741,7 @@ object Backend {
                     eq("id", id)
                 }
             }
-            cdtsRefreshTrigger.value++
+            refreshCdts(cdt.ownerEmail, force = true)
 
             val userEmail = currentUserEmail() ?: ""
             val finalOwnerEmail = if (cdt.ownerEmail.isNotBlank()) cdt.ownerEmail else userEmail
@@ -722,7 +772,7 @@ object Backend {
                     eq("id", id)
                 }
             }
-            cdtsRefreshTrigger.value++
+            refreshCdts(force = true)
         } catch (e: Exception) {
             println("Error deleting CDT: ${e.message}")
             e.printStackTrace()

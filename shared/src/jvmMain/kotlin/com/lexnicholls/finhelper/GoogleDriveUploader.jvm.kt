@@ -5,12 +5,17 @@ import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 actual suspend fun exportAndUploadToDrive(
     fileName: String,
     bytes: ByteArray,
     year: String
-): Result<String> {
+): Result<String> = withContext(Dispatchers.IO) {
     val extractedYear = if (year.isNotBlank()) year else extractYearFromFileName(fileName)
     val userHome = System.getProperty("user.home") ?: ""
 
@@ -27,7 +32,7 @@ actual suspend fun exportAndUploadToDrive(
     val existingGDriveRoot = candidateDriveRoots.map { File(it) }.firstOrNull { it.exists() && it.isDirectory }
 
     if (existingGDriveRoot != null) {
-        return try {
+        return@withContext try {
             val targetDir = File(existingGDriveRoot, "Documentos/Presupuestos Mensuales/$extractedYear").apply {
                 if (!exists()) mkdirs()
             }
@@ -39,16 +44,14 @@ actual suspend fun exportAndUploadToDrive(
         }
     }
 
-    return try {
-        var result: Result<String> = Result.failure(Exception("Operación cancelada"))
-        if (SwingUtilities.isEventDispatchThread()) {
-            result = showSaveFileChooser(fileName, bytes)
+    return@withContext try {
+        val selectedFile = showSaveFileChooser(fileName)
+        if (selectedFile != null) {
+            selectedFile.writeBytes(bytes)
+            Result.success("Guardado exitosamente en: ${selectedFile.absolutePath}")
         } else {
-            SwingUtilities.invokeAndWait {
-                result = showSaveFileChooser(fileName, bytes)
-            }
+            Result.failure(Exception("Operación cancelada por el usuario"))
         }
-        result
     } catch (e: Exception) {
         Result.failure(Exception("Error al seleccionar archivo: ${e.message}"))
     }
@@ -71,21 +74,26 @@ private fun extractYearFromFileName(fileName: String): String {
     return "2026"
 }
 
-private fun showSaveFileChooser(fileName: String, bytes: ByteArray): Result<String> {
-    val chooser = JFileChooser().apply {
-        dialogTitle = "Guardar Respaldo Excel"
-        selectedFile = File(fileName)
-        fileFilter = FileNameExtensionFilter("Archivos de Excel (*.xlsx)", "xlsx")
-    }
-    val option = chooser.showSaveDialog(null)
-    return if (option == JFileChooser.APPROVE_OPTION) {
-        var targetFile = chooser.selectedFile
-        if (!targetFile.name.lowercase().endsWith(".xlsx")) {
-            targetFile = File(targetFile.parentFile, "${targetFile.name}.xlsx")
+private suspend fun showSaveFileChooser(fileName: String): File? = suspendCancellableCoroutine { continuation ->
+    SwingUtilities.invokeLater {
+        try {
+            val chooser = JFileChooser().apply {
+                dialogTitle = "Guardar Respaldo Excel"
+                selectedFile = File(fileName)
+                fileFilter = FileNameExtensionFilter("Archivos de Excel (*.xlsx)", "xlsx")
+            }
+            val option = chooser.showSaveDialog(null)
+            if (option == JFileChooser.APPROVE_OPTION) {
+                var targetFile = chooser.selectedFile
+                if (!targetFile.name.lowercase().endsWith(".xlsx")) {
+                    targetFile = File(targetFile.parentFile, "${targetFile.name}.xlsx")
+                }
+                continuation.resume(targetFile)
+            } else {
+                continuation.resume(null)
+            }
+        } catch (e: Exception) {
+            continuation.resumeWithException(e)
         }
-        targetFile.writeBytes(bytes)
-        Result.success("Guardado exitosamente en: ${targetFile.absolutePath}")
-    } else {
-        Result.failure(Exception("Operación cancelada por el usuario"))
     }
 }
