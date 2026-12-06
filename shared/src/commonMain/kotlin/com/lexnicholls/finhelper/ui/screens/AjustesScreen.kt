@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import com.lexnicholls.finhelper.AccountItem
 import com.lexnicholls.finhelper.Backend
 import com.lexnicholls.finhelper.CheckIcon
+import com.lexnicholls.finhelper.CdtItem
 import com.lexnicholls.finhelper.DownloadIcon
 import com.lexnicholls.finhelper.DriveConsentRequiredException
 import com.lexnicholls.finhelper.EditIcon
@@ -25,8 +26,12 @@ import com.lexnicholls.finhelper.StarIcon
 import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.TrashIcon
 import com.lexnicholls.finhelper.WarningIcon
+import com.lexnicholls.finhelper.domain.AccountDetailState
 import com.lexnicholls.finhelper.exportAndUploadToDrive
 import com.lexnicholls.finhelper.generateMonthlyExcel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.lexnicholls.finhelper.isDesktopPlatform
 import com.lexnicholls.finhelper.isNotificationListenerEnabled
 import com.lexnicholls.finhelper.openNotificationListenerSettings
@@ -47,6 +52,9 @@ fun AjustesSectionDesktop(
     monthTransactions: List<Transaction> = emptyList(),
     selectedYear: Int = 2026,
     selectedMonth: Int = 7,
+    accountStates: List<AccountDetailState> = emptyList(),
+    allCdts: List<CdtItem> = emptyList(),
+    allTransactions: List<Transaction> = monthTransactions,
     onUpdateDisplayName: (String) -> Unit,
     onAddAccount: (name: String, type: String, creditLimit: Double, initialBalance: Double, balanceStartDate: String) -> Unit,
     onUpdateAccount: (AccountItem) -> Unit,
@@ -76,12 +84,18 @@ fun AjustesSectionDesktop(
                 val monthName = MONTH_NAMES.getOrElse(selectedMonth - 1) { "Mes" }
                 val monthLabel = "$monthName $selectedYear"
 
-                val excelBytes = generateMonthlyExcel(
-                    monthLabel = monthLabel,
-                    transactions = monthTransactions
-                )
-
-                val result = exportAndUploadToDrive(fileName, excelBytes, selectedYear.toString())
+                val result = withContext(Dispatchers.IO) {
+                    val bytes = generateMonthlyExcel(
+                        monthLabel = monthLabel,
+                        transactions = monthTransactions,
+                        accountStates = accountStates,
+                        cdts = allCdts,
+                        allTransactions = allTransactions,
+                        currentYear = selectedYear,
+                        currentMonth = selectedMonth
+                    )
+                    exportAndUploadToDrive(fileName, bytes, selectedYear.toString())
+                }
                 result.fold(
                     onSuccess = { msg -> exportMessage = msg },
                     onFailure = { err ->
@@ -448,6 +462,25 @@ fun AjustesSectionDesktop(
                     }
                 }
             }
+
+            OledCard {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "FinHelper v1.1.0",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = OLED_TEXT_PRIMARY
+                    )
+                    Text(
+                        text = "Gestión financiera multiplataforma con sincronización en tiempo real.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OLED_TEXT_MUTED
+                    )
+                }
+            }
         }
     }
 
@@ -489,6 +522,9 @@ fun AjustesSection(
     monthTransactions: List<Transaction> = emptyList(),
     selectedYear: Int = 2026,
     selectedMonth: Int = 7,
+    accountStates: List<AccountDetailState> = emptyList(),
+    allCdts: List<CdtItem> = emptyList(),
+    allTransactions: List<Transaction> = monthTransactions,
     onUpdateDisplayName: (String) -> Unit,
     onAddAccount: (name: String, type: String, creditLimit: Double, initialBalance: Double, balanceStartDate: String) -> Unit,
     onUpdateAccount: (AccountItem) -> Unit,
@@ -504,6 +540,9 @@ fun AjustesSection(
         monthTransactions = monthTransactions,
         selectedYear = selectedYear,
         selectedMonth = selectedMonth,
+        accountStates = accountStates,
+        allCdts = allCdts,
+        allTransactions = allTransactions,
         onUpdateDisplayName = onUpdateDisplayName,
         onAddAccount = onAddAccount,
         onUpdateAccount = onUpdateAccount,

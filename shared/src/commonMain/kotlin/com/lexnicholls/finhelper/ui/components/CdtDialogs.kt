@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lexnicholls.finhelper.CdtItem
@@ -382,26 +383,27 @@ fun CdtFormDialog(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it },
-                        label = { Text("Monto invertido ($)", color = OLED_TEXT_MUTED) },
+                        onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Monto ($)", color = OLED_TEXT_MUTED, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         placeholder = { Text("Ej: 1000000") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = OLED_BG, unfocusedContainerColor = OLED_BG,
                             focusedBorderColor = OLED_GREEN, unfocusedBorderColor = OLED_BORDER,
                             focusedTextColor = OLED_TEXT_PRIMARY, unfocusedTextColor = OLED_TEXT_PRIMARY
                         ),
-                        modifier = Modifier.weight(1.2f)
+                        modifier = Modifier.weight(1.35f)
                     )
 
                     OutlinedTextField(
                         value = rateText,
                         onValueChange = { rateText = it },
-                        label = { Text("Tasa E.A. (%)", color = OLED_TEXT_MUTED) },
+                        label = { Text("Tasa E.A. (%)", color = OLED_TEXT_MUTED, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         placeholder = { Text("Ej: 10.5") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -410,7 +412,7 @@ fun CdtFormDialog(
                             focusedBorderColor = OLED_GREEN, unfocusedBorderColor = OLED_BORDER,
                             focusedTextColor = OLED_TEXT_PRIMARY, unfocusedTextColor = OLED_TEXT_PRIMARY
                         ),
-                        modifier = Modifier.weight(0.8f)
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
@@ -429,31 +431,43 @@ fun CdtFormDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Plazo en días:", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        quickTerms.forEach { d ->
-                            val isSel = !isCustomTerm && selectedTermDays == d
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (isSel) OLED_GREEN.copy(alpha = 0.2f) else OLED_BG,
-                                border = BorderStroke(1.dp, if (isSel) OLED_GREEN else OLED_BORDER),
-                                modifier = Modifier.clickable {
-                                    isCustomTerm = false
-                                    selectedTermDays = d
-                                    if (name.startsWith("CDT")) {
-                                        name = "CDT $selectedAccount ${d}d"
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        quickTerms.chunked(3).forEach { rowTerms ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowTerms.forEach { d ->
+                                    val isSel = !isCustomTerm && selectedTermDays == d
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (isSel) OLED_GREEN.copy(alpha = 0.2f) else OLED_BG,
+                                        border = BorderStroke(1.dp, if (isSel) OLED_GREEN else OLED_BORDER),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                isCustomTerm = false
+                                                selectedTermDays = d
+                                                if (name.startsWith("CDT")) {
+                                                    name = "CDT $selectedAccount ${d}d"
+                                                }
+                                            }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${d}d",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSel) OLED_GREEN else OLED_TEXT_PRIMARY,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
-                            ) {
-                                Text(
-                                    text = "${d}d",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSel) OLED_GREEN else OLED_TEXT_PRIMARY,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                )
                             }
                         }
                     }
@@ -584,10 +598,11 @@ fun RedeemCdtDialog(
                 )
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Monto final recibido ($)", color = OLED_TEXT_MUTED) },
                     placeholder = { Text("Ej: ${estimatedReturn.formatCop()}") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = OLED_BG, unfocusedContainerColor = OLED_BG,

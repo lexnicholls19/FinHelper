@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.IntentSender
 import android.os.Environment
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,103 +24,52 @@ import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val BASE_FOLDER_ID = "" // Replace with your Google Drive root folder ID
+private const val BASE_FOLDER_ID = "" // Replace with your Google Drive root folder ID if needed
 
 actual suspend fun exportAndUploadToDrive(
     fileName: String,
     bytes: ByteArray,
     year: String
 ): Result<String> = withContext(Dispatchers.IO) {
-    var lastError: String? = null
     val extractedYear = year.ifBlank { extractYearFromFileName(fileName) }
+    var lastErrorReason: String? = null
 
-    // 1. Obtención de token OAuth con Scope("https://www.googleapis.com/auth/drive")
-    var accessToken = getPreference("google_drive_oauth_token", "")
-    val activity = getCurrentActivity()
-    val userEmail = Backend.currentUserEmail() ?: ""
-
-    if (accessToken.isBlank() && activity != null) {
-        try {
-            val requestedScopes = listOf(Scope("https://www.googleapis.com/auth/drive"))
-            val authorizationRequest = AuthorizationRequest.builder()
-                .setRequestedScopes(requestedScopes)
-                .build()
-
-            val authorizationResult = Identity.getAuthorizationClient(activity)
-                .authorize(authorizationRequest)
-                .awaitTask()
-
-            if (authorizationResult.hasResolution()) {
-                val pendingIntent = authorizationResult.pendingIntent
-                if (pendingIntent != null) {
-                    return@withContext Result.failure(
-                        DriveConsentRequiredException(
-                            consentIntent = null,
-                            intentSender = pendingIntent.intentSender
-                        )
-                    )
-                }
-            } else if (authorizationResult.accessToken != null) {
-                accessToken = authorizationResult.accessToken!!
-                savePreference("google_drive_oauth_token", accessToken)
-            }
-        } catch (e: Exception) {
-            lastError = e.message
+    try {
+        var accessToken = obtainAccessToken(forceRefresh = false)
+        if (accessToken.isBlank()) {
+            accessToken = obtainAccessToken(forceRefresh = true)
         }
-    }
 
-    if (accessToken.isBlank() && userEmail.isNotBlank()) {
-        val ctx = getAppContext()
-        if (ctx != null) {
-            try {
-                accessToken = GoogleAuthUtil.getToken(ctx, userEmail, "oauth2:https://www.googleapis.com/auth/drive")
-                if (accessToken.isNotBlank()) {
-                    savePreference("google_drive_oauth_token", accessToken)
-                }
-            } catch (e: UserRecoverableAuthException) {
-                return@withContext Result.failure(
-                    DriveConsentRequiredException(
-                        consentIntent = e.intent
-                    )
-                )
-            } catch (e: Exception) {
-                lastError = e.message
-            }
-        }
-    }
-
-    // 2. Subida o Actualización en Google Drive si tenemos accessToken
-    if (accessToken.isNotBlank()) {
-        try {
+        if (accessToken.isNotBlank()) {
             val targetFolderId = fetchYearFolderId(extractedYear, accessToken)
                 ?: createYearFolder(extractedYear, accessToken)
                 ?: BASE_FOLDER_ID
 
             val existingFileId = fetchExistingFileId(fileName, targetFolderId, accessToken)
 
-            val uploadResult = if (existingFileId != null) {
-                patchFileMedia(existingFileId, bytes, accessToken)
-            } else {
-                postMultipartFile(fileName, bytes, targetFolderId, accessToken)
-            }
+            val uploadResult = executeWithRetry(fileName, bytes, targetFolderId, existingFileId, accessToken)
 
             if (uploadResult.isSuccess) {
                 return@withContext Result.success("Subido a Google Drive: $fileName")
             } else {
-                lastError = uploadResult.exceptionOrNull()?.message ?: "Error al subir archivo a Drive"
+                lastErrorReason = uploadResult.exceptionOrNull()?.message ?: "Error al subir archivo a Drive"
             }
-        } catch (e: Exception) {
-            lastError = e.message ?: "Error de red conectando con Google Drive"
+        } else {
+            lastErrorReason = "No se obtuvo token de autorización para Google Drive"
         }
+    } catch (e: DriveConsentRequiredException) {
+        return@withContext Result.failure(e)
+    } catch (e: Exception) {
+        lastErrorReason = e.message ?: "Error al conectar con Google Drive"
     }
 
-    // 3. Fallback: Guarda copia local en Documentos/Presupuestos Mensuales/$extractedYear/
+    // Fallback: Guarda copia local en Documentos/Presupuestos Mensuales/$extractedYear/
     return@withContext try {
         val docsFolder = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
         val targetFolder = File(docsFolder, "Presupuestos Mensuales/$extractedYear").apply { if (!exists()) mkdirs() }
         val targetFile = File(targetFolder, fileName)
         targetFile.writeBytes(bytes)
-        val reason = lastError?.let { " ($it)" } ?: ""
+        val reason = lastErrorReason?.let { " ($it)" } ?: ""
         Result.failure(Exception("Guardado en Documentos/Presupuestos Mensuales/$extractedYear/$fileName$reason"))
     } catch (e: Exception) {
         Result.failure(Exception("Error al guardar respaldo local: ${e.message}"))
@@ -160,6 +110,110 @@ actual fun rememberDriveConsentLauncher(onApproved: () -> Unit): (DriveConsentRe
     }
 }
 
+private suspend fun obtainAccessToken(forceRefresh: Boolean = false): String {
+    val ctx = getAppContext() ?: return ""
+    val userEmail = Backend.currentUserEmail() ?: ""
+    var cachedToken = getPreference("google_drive_oauth_token", "")
+
+    if (forceRefresh && cachedToken.isNotBlank()) {
+        try {
+            GoogleAuthUtil.clearToken(ctx, cachedToken)
+            Log.i("FinHelperExport", "Cleared cached expired token from GoogleAuthUtil")
+        } catch (e: Exception) {
+            Log.w("FinHelperExport", "Failed to clear token: ${e.message}")
+        }
+        cachedToken = ""
+        savePreference("google_drive_oauth_token", "")
+    }
+
+    if (!forceRefresh && cachedToken.isNotBlank()) {
+        return cachedToken
+    }
+
+    // 1. GoogleAuthUtil
+    if (userEmail.isNotBlank()) {
+        try {
+            val scopeStr = "oauth2:https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive"
+            val token = GoogleAuthUtil.getToken(ctx, userEmail, scopeStr)
+            if (token.isNotBlank()) {
+                savePreference("google_drive_oauth_token", token)
+                return token
+            }
+        } catch (e: UserRecoverableAuthException) {
+            throw DriveConsentRequiredException(consentIntent = e.intent)
+        } catch (e: Exception) {
+            Log.e("FinHelperExport", "GoogleAuthUtil.getToken error: ${e.message}")
+        }
+    }
+
+    // 2. Identity AuthorizationClient (Google Play Services)
+    val activity = getCurrentActivity()
+    if (activity != null) {
+        try {
+            val requestedScopes = listOf(
+                Scope("https://www.googleapis.com/auth/drive.file"),
+                Scope("https://www.googleapis.com/auth/drive")
+            )
+            val authorizationRequest = AuthorizationRequest.builder()
+                .setRequestedScopes(requestedScopes)
+                .build()
+
+            val authorizationResult = Identity.getAuthorizationClient(activity)
+                .authorize(authorizationRequest)
+                .awaitTask()
+
+            if (authorizationResult.hasResolution() && authorizationResult.pendingIntent != null) {
+                throw DriveConsentRequiredException(
+                    intentSender = authorizationResult.pendingIntent!!.intentSender
+                )
+            } else if (authorizationResult.accessToken != null) {
+                val token = authorizationResult.accessToken!!
+                savePreference("google_drive_oauth_token", token)
+                return token
+            }
+        } catch (e: DriveConsentRequiredException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("FinHelperExport", "Identity authorize error: ${e.message}")
+        }
+    }
+
+    return ""
+}
+
+private suspend fun executeWithRetry(
+    fileName: String,
+    bytes: ByteArray,
+    targetFolderId: String,
+    existingFileId: String?,
+    initialToken: String
+): Result<String> {
+    val token = initialToken
+
+    var result = if (existingFileId != null) {
+        patchFileMedia(existingFileId, bytes, token)
+    } else {
+        postMultipartFile(fileName, bytes, targetFolderId, token)
+    }
+
+    // Automatic refresh on 401 Unauthorized
+    if (result.isFailure && result.exceptionOrNull()?.message?.contains("401") == true) {
+        Log.w("FinHelperExport", "HTTP 401 Unauthorized encountered. Refreshing token and retrying request...")
+        val freshToken = obtainAccessToken(forceRefresh = true)
+        if (freshToken.isNotBlank()) {
+            val targetFolder = fetchYearFolderId(extractYearFromFileName(fileName), freshToken) ?: targetFolderId
+            val existingId = fetchExistingFileId(fileName, targetFolder, freshToken)
+            result = if (existingId != null) {
+                patchFileMedia(existingId, bytes, freshToken)
+            } else {
+                postMultipartFile(fileName, bytes, targetFolder, freshToken)
+            }
+        }
+    }
+
+    return result
+}
+
 private fun extractYearFromFileName(fileName: String): String {
     val withoutExt = fileName.substringBeforeLast(".")
     val parts = withoutExt.split("-")
@@ -174,7 +228,8 @@ private fun extractYearFromFileName(fileName: String): String {
 
 private fun fetchYearFolderId(year: String, accessToken: String): String? {
     return try {
-        val q = "name = '$year' and mimeType = 'application/vnd.google-apps.folder' and '$BASE_FOLDER_ID' in parents and trashed = false"
+        val parentsClause = if (BASE_FOLDER_ID.isNotBlank()) " and '$BASE_FOLDER_ID' in parents" else ""
+        val q = "name = '$year' and mimeType = 'application/vnd.google-apps.folder'$parentsClause and trashed = false"
         val encodedQ = URLEncoder.encode(q, "UTF-8")
         val url = URL("https://www.googleapis.com/drive/v3/files?q=$encodedQ&fields=files(id)")
         val conn = url.openConnection() as HttpURLConnection
@@ -184,8 +239,13 @@ private fun fetchYearFolderId(year: String, accessToken: String): String? {
         if (conn.responseCode in 200..299) {
             val responseText = conn.inputStream.bufferedReader().use { it.readText() }
             extractIdFromJson(responseText)
-        } else null
-    } catch (_: Exception) {
+        } else {
+            val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Sin detalle de error"
+            Log.e("FinHelperExport", "fetchYearFolderId HTTP ${conn.responseCode}: $errorBody")
+            null
+        }
+    } catch (e: Exception) {
+        Log.e("FinHelperExport", "fetchYearFolderId exception: ${e.message}")
         null
     }
 }
@@ -199,21 +259,28 @@ private fun createYearFolder(year: String, accessToken: String): String? {
         conn.setRequestProperty("Authorization", "Bearer $accessToken")
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
 
-        val jsonBody = "{\"name\":\"$year\",\"mimeType\":\"application/vnd.google-apps.folder\",\"parents\":[\"$BASE_FOLDER_ID\"]}"
+        val parentsJson = if (BASE_FOLDER_ID.isNotBlank()) ",\"parents\":[\"$BASE_FOLDER_ID\"]" else ""
+        val jsonBody = "{\"name\":\"$year\",\"mimeType\":\"application/vnd.google-apps.folder\"$parentsJson}"
         conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
 
         if (conn.responseCode in 200..299) {
             val responseText = conn.inputStream.bufferedReader().use { it.readText() }
             extractIdFromJson(responseText)
-        } else null
-    } catch (_: Exception) {
+        } else {
+            val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Sin detalle de error"
+            Log.e("FinHelperExport", "createYearFolder HTTP ${conn.responseCode}: $errorBody")
+            null
+        }
+    } catch (e: Exception) {
+        Log.e("FinHelperExport", "createYearFolder exception: ${e.message}")
         null
     }
 }
 
 private fun fetchExistingFileId(fileName: String, targetFolderId: String, accessToken: String): String? {
     return try {
-        val q = "name = '$fileName' and '$targetFolderId' in parents and trashed = false"
+        val parentsClause = if (targetFolderId.isNotBlank()) " and '$targetFolderId' in parents" else ""
+        val q = "name = '$fileName'$parentsClause and trashed = false"
         val encodedQ = URLEncoder.encode(q, "UTF-8")
         val url = URL("https://www.googleapis.com/drive/v3/files?q=$encodedQ&fields=files(id)")
         val conn = url.openConnection() as HttpURLConnection
@@ -223,8 +290,13 @@ private fun fetchExistingFileId(fileName: String, targetFolderId: String, access
         if (conn.responseCode in 200..299) {
             val responseText = conn.inputStream.bufferedReader().use { it.readText() }
             extractIdFromJson(responseText)
-        } else null
-    } catch (_: Exception) {
+        } else {
+            val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Sin detalle de error"
+            Log.e("FinHelperExport", "fetchExistingFileId HTTP ${conn.responseCode}: $errorBody")
+            null
+        }
+    } catch (e: Exception) {
+        Log.e("FinHelperExport", "fetchExistingFileId exception: ${e.message}")
         null
     }
 }
@@ -241,11 +313,16 @@ private fun patchFileMedia(fileId: String, bytes: ByteArray, accessToken: String
         conn.outputStream.use { it.write(bytes) }
 
         if (conn.responseCode in 200..299) {
+            val responseText = conn.inputStream.bufferedReader().use { it.readText() }
+            Log.d("FinHelperExport", "PATCH success: $responseText")
             Result.success("Actualizado en Google Drive ($fileId)")
         } else {
-            Result.failure(Exception("Error HTTP ${conn.responseCode} en PATCH"))
+            val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Sin detalle de error"
+            Log.e("FinHelperExport", "PATCH HTTP ${conn.responseCode}: $errorBody")
+            Result.failure(Exception("HTTP ${conn.responseCode}: $errorBody"))
         }
     } catch (e: Exception) {
+        Log.e("FinHelperExport", "PATCH exception: ${e.message}", e)
         Result.failure(e)
     }
 }
@@ -260,7 +337,8 @@ private fun postMultipartFile(fileName: String, bytes: ByteArray, targetFolderId
         conn.setRequestProperty("Authorization", "Bearer $accessToken")
         conn.setRequestProperty("Content-Type", "multipart/related; boundary=$boundary")
 
-        val metadataJson = "{\"name\":\"$fileName\",\"mimeType\":\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\",\"parents\":[\"$targetFolderId\"]}"
+        val parentsJson = if (targetFolderId.isNotBlank()) ",\"parents\":[\"$targetFolderId\"]" else ""
+        val metadataJson = "{\"name\":\"$fileName\",\"mimeType\":\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"$parentsJson}"
 
         val baos = java.io.ByteArrayOutputStream()
 
@@ -284,11 +362,16 @@ private fun postMultipartFile(fileName: String, bytes: ByteArray, targetFolderId
         }
 
         if (conn.responseCode in 200..299) {
+            val responseText = conn.inputStream.bufferedReader().use { it.readText() }
+            Log.d("FinHelperExport", "POST success: $responseText")
             Result.success("Subido a Google Drive ($fileName)")
         } else {
-            Result.failure(Exception("Error HTTP ${conn.responseCode} en POST"))
+            val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Sin detalle de error"
+            Log.e("FinHelperExport", "POST HTTP ${conn.responseCode}: $errorBody")
+            Result.failure(Exception("HTTP ${conn.responseCode}: $errorBody"))
         }
     } catch (e: Exception) {
+        Log.e("FinHelperExport", "POST exception: ${e.message}", e)
         Result.failure(e)
     }
 }

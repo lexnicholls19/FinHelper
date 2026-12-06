@@ -79,10 +79,10 @@ fun MainScreen(userEmail: String) {
     val searchFocusRequester = remember { FocusRequester() }
     val amountFocusRequester = remember { FocusRequester() }
 
-    val allTransactions by Backend.getTransactionsFlow().collectAsState(initial = emptyList())
-    val scheduledPayments by Backend.getScheduledPaymentsFlow().collectAsState(initial = emptyList())
-    val allPockets by Backend.getPocketsFlow().collectAsState(initial = emptyList())
-    val allCdts by Backend.getCdtsFlow().collectAsState(initial = emptyList())
+    val allTransactions by Backend.transactions.collectAsState()
+    val scheduledPayments by Backend.scheduledPayments.collectAsState()
+    val allPockets by Backend.pockets.collectAsState()
+    val allCdts by Backend.cdts.collectAsState()
 
     val (initialYear, initialMonth) = remember {
         parseYearMonth(todayDateString()) ?: Pair(2026, 3)
@@ -93,6 +93,8 @@ fun MainScreen(userEmail: String) {
     fun refreshFromSupabase() {
         if (userEmail.isBlank()) return
         scope.launch {
+            Backend.refreshAllData()
+
             val profile = Backend.getUserProfile(userEmail)
             if (profile != null && profile.displayName.isNotBlank()) {
                 customDisplayName = profile.displayName
@@ -402,6 +404,9 @@ fun MainScreen(userEmail: String) {
                             monthTransactions = monthTransactions,
                             selectedYear = selectedYear,
                             selectedMonth = selectedMonth,
+                            accountStates = accountDetailStates,
+                            allCdts = allCdts,
+                            allTransactions = allTransactions,
                             onUpdateDisplayName = { updateCustomDisplayName(it) },
                             onAddAccount = { name, type, creditLimit, initialBalance, balanceStartDate ->
                                 handleAddAccount(name, type, creditLimit, initialBalance, balanceStartDate)
@@ -604,6 +609,9 @@ fun MainScreen(userEmail: String) {
                                 monthTransactions = monthTransactions,
                                 selectedYear = selectedYear,
                                 selectedMonth = selectedMonth,
+                                accountStates = accountDetailStates,
+                                allCdts = allCdts,
+                                allTransactions = allTransactions,
                                 onUpdateDisplayName = { updateCustomDisplayName(it) },
                                 onAddAccount = { name, type, creditLimit, initialBalance, balanceStartDate ->
                                     handleAddAccount(name, type, creditLimit, initialBalance, balanceStartDate)

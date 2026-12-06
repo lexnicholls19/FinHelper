@@ -143,9 +143,10 @@ fun QuickTransactionDialogContent(
                 // 2. Amount ($)
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Monto ($)", color = OLED_TEXT_MUTED) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = OLED_BG,
