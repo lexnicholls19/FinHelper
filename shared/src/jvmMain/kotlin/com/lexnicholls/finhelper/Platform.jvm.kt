@@ -48,4 +48,11 @@ actual fun zipBytes(entries: Map<String, ByteArray>): ByteArray {
 @androidx.compose.runtime.Composable
 actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) {}
 
+actual fun generateUuid(): String = java.util.UUID.randomUUID().toString()
+
+@androidx.compose.runtime.Composable
+actual fun ResponsiveAppWrapper(content: @androidx.compose.runtime.Composable () -> Unit) {
+    content()
+}
+
 

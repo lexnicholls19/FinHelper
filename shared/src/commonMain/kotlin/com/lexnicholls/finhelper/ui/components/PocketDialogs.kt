@@ -345,14 +345,14 @@ fun PocketActionDialog(
                             colors = ButtonDefaults.buttonColors(containerColor = OLED_GREEN, contentColor = Color.White),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("+ Meter plata", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("+ Meter plata", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = { mode = "WITHDRAWING" },
                             colors = ButtonDefaults.buttonColors(containerColor = OLED_AMBER, contentColor = Color.Black),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("- Sacar plata", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("- Sacar plata", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
 
@@ -362,7 +362,7 @@ fun PocketActionDialog(
                         onClick = onEdit,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     ) {
-                        Text("Editar o Eliminar Bolsillo", color = OLED_TEXT_MUTED, fontSize = 12.sp)
+                        Text("Editar o Eliminar Bolsillo", color = OLED_TEXT_MUTED, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 } else {
                     val isSaving = mode == "SAVING"

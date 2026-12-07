@@ -4,6 +4,7 @@ import io.github.jan.supabase.annotations.SupabaseExperimental
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.Google
+import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
@@ -39,7 +40,9 @@ data class Transaction(
     val destinationAccount: String? = null,
     val date: String = "",
     @SerialName("created_by")
-    val createdBy: String? = null
+    val createdBy: String? = null,
+    @SerialName("household_id")
+    val householdId: String? = null
 )
 
 @Serializable
@@ -58,14 +61,22 @@ data class ScheduledPayment(
     @SerialName("installments_info")
     val installmentsInfo: String? = null,
     @SerialName("created_by")
-    val createdBy: String? = null
+    val createdBy: String? = null,
+    @SerialName("household_id")
+    val householdId: String? = null
 )
 
 @Serializable
 data class UserProfile(
     val email: String,
     @SerialName("display_name")
-    val displayName: String
+    val displayName: String,
+    @SerialName("user_id")
+    val userId: String? = null,
+    @SerialName("household_id")
+    val householdId: String? = null,
+    @SerialName("updated_at")
+    val updatedAt: String? = null
 )
 
 @Serializable
@@ -84,7 +95,9 @@ data class AccountItem(
     @SerialName("is_primary")
     val isPrimary: Boolean = false,
     @SerialName("sort_order")
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    @SerialName("household_id")
+    val householdId: String? = null
 )
 
 @Serializable
@@ -101,7 +114,9 @@ data class AccountPocket(
     @SerialName("target_amount")
     val targetAmount: Double = 0.0,
     @SerialName("color_hex")
-    val colorHex: String = "#3B82F6"
+    val colorHex: String = "#3B82F6",
+    @SerialName("household_id")
+    val householdId: String? = null
 )
 
 @Serializable
@@ -124,9 +139,30 @@ data class CdtItem(
     val startDate: String = "",
     @SerialName("end_date")
     val endDate: String = "",
-    val status: String = "ACTIVE"
+    val status: String = "ACTIVE",
+    @SerialName("household_id")
+    val householdId: String? = null
 )
 
+@Serializable
+data class PersonalDebt(
+    val id: String? = null,
+    @SerialName("household_id")
+    val householdId: String? = null,
+    @SerialName("person_name")
+    val personName: String = "",
+    val description: String? = null,
+    @SerialName("total_amount")
+    val totalAmount: Double = 0.0,
+    @SerialName("remaining_amount")
+    val remainingAmount: Double = 0.0,
+    @SerialName("debt_type")
+    val debtType: String = "DEBO", // "DEBO" or "ME_DEBEN"
+    @SerialName("is_settled")
+    val isSettled: Boolean = false,
+    @SerialName("created_at")
+    val createdAt: String? = null
+)
 
 object Backend {
     val client = createSupabaseClient(
@@ -148,12 +184,39 @@ object Backend {
 
     private val backendScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    private val _currentHouseholdId = MutableStateFlow<String?>(null)
+    val currentHouseholdIdState: StateFlow<String?> = _currentHouseholdId.asStateFlow()
+
+    fun currentHouseholdId(): String? = _currentHouseholdId.value
+
     suspend fun signInWithGoogle() {
         client.auth.signInWith(Google)
     }
 
+    suspend fun signInWithEmail(emailVal: String, passVal: String) {
+        client.auth.signInWith(Email) {
+            email = emailVal
+            password = passVal
+        }
+    }
+
+    suspend fun signUpWithEmail(emailVal: String, passVal: String) {
+        client.auth.signUpWith(Email) {
+            email = emailVal
+            password = passVal
+        }
+    }
+
     suspend fun signOut() {
-        client.auth.signOut()
+        try {
+            client.auth.signOut()
+        } catch (_: Exception) {}
+        _currentHouseholdId.value = null
+        _transactions.value = emptyList()
+        _scheduledPayments.value = emptyList()
+        _pockets.value = emptyList()
+        _cdts.value = emptyList()
+        _personalDebts.value = emptyList()
     }
 
     fun currentUserEmail(): String? = client.auth.currentUserOrNull()?.email
@@ -172,15 +235,87 @@ object Backend {
     private val _cdts = MutableStateFlow<List<CdtItem>>(emptyList())
     val cdts: StateFlow<List<CdtItem>> = _cdts.asStateFlow()
 
+    private val _personalDebts = MutableStateFlow<List<PersonalDebt>>(emptyList())
+    val personalDebts: StateFlow<List<PersonalDebt>> = _personalDebts.asStateFlow()
+
     fun getTransactionsFlow(): Flow<List<Transaction>> = transactions
     fun getScheduledPaymentsFlow(): Flow<List<ScheduledPayment>> = scheduledPayments
     fun getPocketsFlow(): Flow<List<AccountPocket>> = pockets
     fun getCdtsFlow(): Flow<List<CdtItem>> = cdts
+    fun getPersonalDebtsFlow(): Flow<List<PersonalDebt>> = personalDebts
 
     private var isRefreshingTransactions = false
     private var isRefreshingScheduledPayments = false
     private var isRefreshingPockets = false
     private var isRefreshingCdts = false
+    private var isRefreshingPersonalDebts = false
+
+    suspend fun syncUserProfileAndHousehold(): UserProfile? {
+        val currentUser = client.auth.currentUserOrNull() ?: return null
+        val userId = currentUser.id
+        val email = currentUser.email ?: return null
+
+        val rawMetadata = currentUser.userMetadata
+        val metadataName = (rawMetadata?.get("full_name") ?: rawMetadata?.get("name"))?.toString()?.takeIf { it.isNotBlank() }
+        val displayName = metadataName ?: email.substringBefore('@').replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+
+        val profileByUserId = try {
+            client.from("user_profiles")
+                .select { filter { eq("user_id", userId) } }
+                .decodeSingleOrNull<UserProfile>()
+        } catch (_: Exception) { null }
+
+        val profileByEmail = if (profileByUserId == null) {
+            try {
+                client.from("user_profiles")
+                    .select { filter { eq("email", email) } }
+                    .decodeSingleOrNull<UserProfile>()
+            } catch (_: Exception) { null }
+        } else null
+
+        val existingProfile = profileByUserId ?: profileByEmail
+
+        val finalProfile: UserProfile = if (existingProfile != null) {
+            val preservedHouseholdId = existingProfile.householdId.takeIf { !it.isNullOrBlank() } ?: generateUuid()
+            if (existingProfile.userId.isNullOrBlank() || existingProfile.userId != userId) {
+                try {
+                    client.from("user_profiles").update(buildJsonObject {
+                        put("user_id", userId)
+                        put("household_id", preservedHouseholdId)
+                    }) {
+                        filter { eq("email", email) }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                existingProfile.copy(userId = userId, householdId = preservedHouseholdId)
+            } else {
+                existingProfile.copy(householdId = preservedHouseholdId)
+            }
+        } else {
+            val newHouseholdId = generateUuid()
+            val newProfile = UserProfile(
+                email = email,
+                displayName = displayName,
+                userId = userId,
+                householdId = newHouseholdId
+            )
+            try {
+                client.from("user_profiles").insert(buildJsonObject {
+                    put("email", email)
+                    put("display_name", displayName)
+                    put("user_id", userId)
+                    put("household_id", newHouseholdId)
+                })
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            newProfile
+        }
+
+        _currentHouseholdId.value = finalProfile.householdId
+        return finalProfile
+    }
 
     suspend fun refreshTransactions(force: Boolean = false) {
         if (isRefreshingTransactions && !force) return
@@ -200,7 +335,14 @@ object Backend {
         if (isRefreshingScheduledPayments && !force) return
         isRefreshingScheduledPayments = true
         try {
-            val list = client.from("scheduled_payments").select().decodeList<ScheduledPayment>()
+            val hId = currentHouseholdId()
+            val list = if (!hId.isNullOrBlank()) {
+                client.from("scheduled_payments")
+                    .select { filter { eq("household_id", hId) } }
+                    .decodeList<ScheduledPayment>()
+            } else {
+                emptyList()
+            }
             _scheduledPayments.value = list
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -214,11 +356,7 @@ object Backend {
         if (isRefreshingPockets && !force) return
         isRefreshingPockets = true
         try {
-            val list = if (userEmail.isNotBlank()) {
-                getPocketsForUser(userEmail)
-            } else {
-                client.from("account_pockets").select().decodeList<AccountPocket>()
-            }
+            val list = getPocketsForUser(userEmail)
             _pockets.value = list
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -232,11 +370,7 @@ object Backend {
         if (isRefreshingCdts && !force) return
         isRefreshingCdts = true
         try {
-            val list = if (userEmail.isNotBlank()) {
-                getCdtsForUser(userEmail)
-            } else {
-                client.from("cdts").select().decodeList<CdtItem>()
-            }
+            val list = getCdtsForUser(userEmail)
             _cdts.value = list
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -246,12 +380,30 @@ object Backend {
         }
     }
 
+    suspend fun refreshPersonalDebts(force: Boolean = false) {
+        if (isRefreshingPersonalDebts && !force) return
+        isRefreshingPersonalDebts = true
+        try {
+            val list = getPersonalDebts()
+            _personalDebts.value = list
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            println("Error fetching personal debts: ${e.message}")
+        } finally {
+            isRefreshingPersonalDebts = false
+        }
+    }
+
     suspend fun refreshAllData() {
+        if (_currentHouseholdId.value == null && client.auth.currentUserOrNull() != null) {
+            syncUserProfileAndHousehold()
+        }
         val email = currentUserEmail() ?: ""
         refreshTransactions(force = true)
         refreshScheduledPayments(force = true)
         refreshPockets(email, force = true)
         refreshCdts(email, force = true)
+        refreshPersonalDebts(force = true)
     }
 
     init {
@@ -263,7 +415,9 @@ object Backend {
         backendScope.launch {
             try {
                 client.from("transactions").selectAsFlow(Transaction::id).collect { list ->
-                    _transactions.value = list.sortedWith(
+                    val hId = currentHouseholdId()
+                    val filtered = if (!hId.isNullOrBlank()) list.filter { it.householdId == hId } else list
+                    _transactions.value = filtered.sortedWith(
                         compareByDescending<Transaction> { it.date }
                             .thenByDescending { it.id ?: Long.MAX_VALUE }
                     )
@@ -274,7 +428,9 @@ object Backend {
         backendScope.launch {
             try {
                 client.from("scheduled_payments").selectAsFlow(ScheduledPayment::id).collect { list ->
-                    _scheduledPayments.value = list
+                    val hId = currentHouseholdId()
+                    val filtered = if (!hId.isNullOrBlank()) list.filter { it.householdId == hId } else list
+                    _scheduledPayments.value = filtered
                 }
             } catch (_: Exception) {}
         }
@@ -282,7 +438,9 @@ object Backend {
         backendScope.launch {
             try {
                 client.from("account_pockets").selectAsFlow(AccountPocket::id).collect { list ->
-                    _pockets.value = list
+                    val hId = currentHouseholdId()
+                    val filtered = if (!hId.isNullOrBlank()) list.filter { it.householdId == hId } else list
+                    _pockets.value = filtered
                 }
             } catch (_: Exception) {}
         }
@@ -290,20 +448,45 @@ object Backend {
         backendScope.launch {
             try {
                 client.from("cdts").selectAsFlow(CdtItem::id).collect { list ->
-                    _cdts.value = list
+                    val hId = currentHouseholdId()
+                    val filtered = if (!hId.isNullOrBlank()) list.filter { it.householdId == hId } else list
+                    _cdts.value = filtered
+                }
+            } catch (_: Exception) {}
+        }
+
+        backendScope.launch {
+            try {
+                client.from("personal_debts").selectAsFlow(PersonalDebt::id).collect { list ->
+                    val hId = currentHouseholdId()
+                    val filtered = if (!hId.isNullOrBlank()) list.filter { it.householdId == hId } else list
+                    _personalDebts.value = filtered
                 }
             } catch (_: Exception) {}
         }
     }
 
+
     suspend fun getTransactions(): List<Transaction> {
-        return client.from("transactions").select().decodeList<Transaction>()
-            .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id ?: Long.MAX_VALUE })
+        val hId = currentHouseholdId()
+        val list = try {
+            if (!hId.isNullOrBlank()) {
+                client.from("transactions")
+                    .select { filter { eq("household_id", hId) } }
+                    .decodeList<Transaction>()
+            } else {
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return list.sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id ?: Long.MAX_VALUE })
     }
 
     suspend fun addTransaction(transaction: Transaction) {
         try {
             val userEmail = currentUserEmail() ?: ""
+            val hId = transaction.householdId ?: currentHouseholdId()
             val insertJson = buildJsonObject {
                 put("description", transaction.description)
                 put("amount", transaction.amount)
@@ -318,6 +501,9 @@ object Backend {
                 if (emailToUse.isNotBlank()) {
                     put("created_by", emailToUse)
                 }
+                if (!hId.isNullOrBlank()) {
+                    put("household_id", hId)
+                }
             }
             client.from("transactions").insert(insertJson)
             refreshTransactions(force = true)
@@ -329,6 +515,7 @@ object Backend {
     suspend fun updateTransaction(transaction: Transaction) {
         val id = transaction.id ?: return
         try {
+            val hId = transaction.householdId ?: currentHouseholdId()
             val updateJson = buildJsonObject {
                 put("description", transaction.description)
                 put("amount", transaction.amount)
@@ -342,10 +529,16 @@ object Backend {
                 if (transaction.createdBy != null) {
                     put("created_by", transaction.createdBy)
                 }
+                if (!hId.isNullOrBlank()) {
+                    put("household_id", hId)
+                }
             }
             client.from("transactions").update(updateJson) {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
             refreshTransactions(force = true)
@@ -356,9 +549,13 @@ object Backend {
 
     suspend fun deleteTransaction(id: Long) {
         try {
+            val hId = currentHouseholdId()
             client.from("transactions").delete {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
             refreshTransactions(force = true)
@@ -370,6 +567,7 @@ object Backend {
     suspend fun addScheduledPayment(payment: ScheduledPayment) {
         try {
             val userEmail = currentUserEmail() ?: ""
+            val hId = payment.householdId ?: currentHouseholdId()
             val insertJson = buildJsonObject {
                 put("title", payment.title)
                 put("amount", payment.amount)
@@ -386,6 +584,9 @@ object Backend {
                 if (emailToUse.isNotBlank()) {
                     put("created_by", emailToUse)
                 }
+                if (!hId.isNullOrBlank()) {
+                    put("household_id", hId)
+                }
             }
             client.from("scheduled_payments").insert(insertJson)
             refreshScheduledPayments(force = true)
@@ -397,6 +598,7 @@ object Backend {
     suspend fun updateScheduledPayment(payment: ScheduledPayment) {
         val id = payment.id ?: return
         try {
+            val hId = payment.householdId ?: currentHouseholdId()
             val updateJson = buildJsonObject {
                 put("title", payment.title)
                 put("amount", payment.amount)
@@ -412,10 +614,16 @@ object Backend {
                 if (payment.createdBy != null) {
                     put("created_by", payment.createdBy)
                 }
+                if (!hId.isNullOrBlank()) {
+                    put("household_id", hId)
+                }
             }
             client.from("scheduled_payments").update(updateJson) {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
             refreshScheduledPayments(force = true)
@@ -426,9 +634,13 @@ object Backend {
 
     suspend fun deleteScheduledPayment(id: Long) {
         try {
+            val hId = currentHouseholdId()
             client.from("scheduled_payments").delete {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
             refreshScheduledPayments(force = true)
@@ -446,7 +658,8 @@ object Backend {
                 type = payment.type,
                 account = payment.account,
                 date = todayDateString(),
-                createdBy = currentUserEmail()
+                createdBy = currentUserEmail(),
+                householdId = payment.householdId ?: currentHouseholdId()
             )
         )
         val nextDate = calculateNextDueDate(payment.dueDate, payment.frequency)
@@ -455,14 +668,26 @@ object Backend {
 
     suspend fun getUserProfile(email: String): UserProfile? {
         if (email.isBlank()) return null
+        val hId = currentHouseholdId()
         return try {
-            client.from("user_profiles")
-                .select {
-                    filter {
-                        eq("email", email)
+            if (!hId.isNullOrBlank()) {
+                client.from("user_profiles")
+                    .select {
+                        filter {
+                            eq("household_id", hId)
+                            eq("email", email)
+                        }
                     }
-                }
-                .decodeSingleOrNull<UserProfile>()
+                    .decodeSingleOrNull<UserProfile>()
+            } else {
+                client.from("user_profiles")
+                    .select {
+                        filter {
+                            eq("email", email)
+                        }
+                    }
+                    .decodeSingleOrNull<UserProfile>()
+            }
         } catch (_: Exception) {
             null
         }
@@ -471,39 +696,31 @@ object Backend {
     suspend fun upsertUserProfile(email: String, displayName: String) {
         if (email.isBlank()) return
         try {
-            client.from("user_profiles").upsert(
-                UserProfile(email = email, displayName = displayName)
-            )
+            val hId = currentHouseholdId()
+            val userId = client.auth.currentUserOrNull()?.id
+            val updateObj = buildJsonObject {
+                put("email", email)
+                put("display_name", displayName)
+                if (!userId.isNullOrBlank()) put("user_id", userId)
+                if (!hId.isNullOrBlank()) put("household_id", hId)
+            }
+            client.from("user_profiles").upsert(updateObj)
         } catch (_: Exception) {}
     }
 
     suspend fun getAccounts(ownerEmail: String): List<AccountItem> {
-        if (ownerEmail.isBlank()) return emptyList()
+        val hId = currentHouseholdId()
         val accounts = try {
-            client.from("accounts")
-                .select {
-                    filter {
-                        eq("owner_email", ownerEmail)
+            if (!hId.isNullOrBlank()) {
+                client.from("accounts")
+                    .select {
+                        filter {
+                            eq("household_id", hId)
+                        }
                     }
-                }
-                .decodeList<AccountItem>()
-                .sortedWith(compareByDescending<AccountItem> { it.isPrimary }.thenBy { it.sortOrder })
-        } catch (_: Exception) {
-            emptyList()
-        }
-
-        if (accounts.isEmpty()) {
-            val defaultAccounts = listOf(
-                AccountItem(ownerEmail = ownerEmail, name = "Nequi", type = "DEBIT", creditLimit = 0.0, isPrimary = true, sortOrder = 1),
-                AccountItem(ownerEmail = ownerEmail, name = "Efectivo", type = "DEBIT", creditLimit = 0.0, isPrimary = false, sortOrder = 2),
-                AccountItem(ownerEmail = ownerEmail, name = "Tarjeta de Crédito", type = "CREDIT", creditLimit = 0.0, isPrimary = false, sortOrder = 3)
-            )
-            for (acc in defaultAccounts) {
-                try {
-                    client.from("accounts").insert(acc)
-                } catch (_: Exception) {}
-            }
-            return try {
+                    .decodeList<AccountItem>()
+                    .sortedWith(compareByDescending<AccountItem> { it.isPrimary }.thenBy { it.sortOrder })
+            } else if (ownerEmail.isNotBlank()) {
                 client.from("accounts")
                     .select {
                         filter {
@@ -512,6 +729,55 @@ object Backend {
                     }
                     .decodeList<AccountItem>()
                     .sortedWith(compareByDescending<AccountItem> { it.isPrimary }.thenBy { it.sortOrder })
+            } else {
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        if (accounts.isEmpty() && (!hId.isNullOrBlank() || ownerEmail.isNotBlank())) {
+            val defaultAccounts = listOf(
+                AccountItem(ownerEmail = ownerEmail, name = "Nequi", type = "DEBIT", creditLimit = 0.0, isPrimary = true, sortOrder = 1, householdId = hId),
+                AccountItem(ownerEmail = ownerEmail, name = "Efectivo", type = "DEBIT", creditLimit = 0.0, isPrimary = false, sortOrder = 2, householdId = hId),
+                AccountItem(ownerEmail = ownerEmail, name = "Tarjeta de Crédito", type = "CREDIT", creditLimit = 0.0, isPrimary = false, sortOrder = 3, householdId = hId)
+            )
+            for (acc in defaultAccounts) {
+                try {
+                    val insertJson = buildJsonObject {
+                        put("owner_email", acc.ownerEmail)
+                        put("name", acc.name)
+                        put("type", acc.type)
+                        put("credit_limit", acc.creditLimit)
+                        put("initial_balance", acc.initialBalance)
+                        put("balance_start_date", acc.balanceStartDate)
+                        put("is_primary", acc.isPrimary)
+                        put("sort_order", acc.sortOrder)
+                        if (!hId.isNullOrBlank()) put("household_id", hId)
+                    }
+                    client.from("accounts").insert(insertJson)
+                } catch (_: Exception) {}
+            }
+            return try {
+                if (!hId.isNullOrBlank()) {
+                    client.from("accounts")
+                        .select {
+                            filter {
+                                eq("household_id", hId)
+                            }
+                        }
+                        .decodeList<AccountItem>()
+                        .sortedWith(compareByDescending<AccountItem> { it.isPrimary }.thenBy { it.sortOrder })
+                } else {
+                    client.from("accounts")
+                        .select {
+                            filter {
+                                eq("owner_email", ownerEmail)
+                            }
+                        }
+                        .decodeList<AccountItem>()
+                        .sortedWith(compareByDescending<AccountItem> { it.isPrimary }.thenBy { it.sortOrder })
+                }
             } catch (_: Exception) {
                 defaultAccounts
             }
@@ -530,24 +796,26 @@ object Backend {
     ) {
         if (ownerEmail.isBlank() || name.isBlank()) return
         try {
-            client.from("accounts").insert(
-                AccountItem(
-                    ownerEmail = ownerEmail,
-                    name = name,
-                    type = type,
-                    creditLimit = creditLimit,
-                    initialBalance = initialBalance,
-                    balanceStartDate = balanceStartDate,
-                    isPrimary = false,
-                    sortOrder = 99
-                )
-            )
+            val hId = currentHouseholdId()
+            val insertJson = buildJsonObject {
+                put("owner_email", ownerEmail)
+                put("name", name)
+                put("type", type)
+                put("credit_limit", creditLimit)
+                put("initial_balance", initialBalance)
+                put("balance_start_date", balanceStartDate)
+                put("is_primary", false)
+                put("sort_order", 99)
+                if (!hId.isNullOrBlank()) put("household_id", hId)
+            }
+            client.from("accounts").insert(insertJson)
         } catch (_: Exception) {}
     }
 
     suspend fun updateAccount(account: AccountItem) {
         if (account.ownerEmail.isBlank() && account.name.isBlank()) return
         try {
+            val hId = account.householdId ?: currentHouseholdId()
             val updateJson = buildJsonObject {
                 put("name", account.name)
                 put("type", account.type)
@@ -555,11 +823,15 @@ object Backend {
                 put("initial_balance", account.initialBalance)
                 put("balance_start_date", account.balanceStartDate)
                 put("is_primary", account.isPrimary)
+                if (!hId.isNullOrBlank()) put("household_id", hId)
             }
             if (account.id != null) {
                 client.from("accounts").update(updateJson) {
                     filter {
                         eq("id", account.id)
+                        if (!hId.isNullOrBlank()) {
+                            eq("household_id", hId)
+                        }
                     }
                 }
             } else {
@@ -572,7 +844,8 @@ object Backend {
                         initialBalance = account.initialBalance,
                         balanceStartDate = account.balanceStartDate,
                         isPrimary = account.isPrimary,
-                        sortOrder = 99
+                        sortOrder = 99,
+                        householdId = hId
                     )
                 )
             }
@@ -581,9 +854,13 @@ object Backend {
 
     suspend fun deleteAccount(id: Long) {
         try {
+            val hId = currentHouseholdId()
             client.from("accounts").delete {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
         } catch (_: Exception) {}
@@ -592,29 +869,49 @@ object Backend {
     suspend fun setPrimaryAccount(ownerEmail: String, targetId: Long) {
         if (ownerEmail.isBlank()) return
         try {
+            val hId = currentHouseholdId()
             client.from("accounts").update(buildJsonObject { put("is_primary", false) }) {
                 filter {
-                    eq("owner_email", ownerEmail)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    } else {
+                        eq("owner_email", ownerEmail)
+                    }
                 }
             }
             client.from("accounts").update(buildJsonObject { put("is_primary", true) }) {
                 filter {
                     eq("id", targetId)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
         } catch (_: Exception) {}
     }
 
     suspend fun getPocketsForUser(email: String): List<AccountPocket> {
-        if (email.isBlank()) return emptyList()
+        val hId = currentHouseholdId()
         return try {
-            client.from("account_pockets")
-                .select {
-                    filter {
-                        eq("owner_email", email)
+            if (!hId.isNullOrBlank()) {
+                client.from("account_pockets")
+                    .select {
+                        filter {
+                            eq("household_id", hId)
+                        }
                     }
-                }
-                .decodeList<AccountPocket>()
+                    .decodeList<AccountPocket>()
+            } else if (email.isNotBlank()) {
+                client.from("account_pockets")
+                    .select {
+                        filter {
+                            eq("owner_email", email)
+                        }
+                    }
+                    .decodeList<AccountPocket>()
+            } else {
+                emptyList()
+            }
         } catch (_: Exception) {
             emptyList()
         }
@@ -624,6 +921,7 @@ object Backend {
         try {
             val userEmail = currentUserEmail() ?: ""
             val finalOwnerEmail = if (pocket.ownerEmail.isNotBlank()) pocket.ownerEmail else userEmail
+            val hId = pocket.householdId ?: currentHouseholdId()
             val insertJson = buildJsonObject {
                 if (pocket.accountId != 0L) put("account_id", pocket.accountId)
                 put("account_name", pocket.accountName)
@@ -632,6 +930,7 @@ object Backend {
                 put("balance", pocket.balance)
                 put("target_amount", pocket.targetAmount)
                 put("color_hex", pocket.colorHex)
+                if (!hId.isNullOrBlank()) put("household_id", hId)
             }
             client.from("account_pockets").insert(insertJson)
             refreshPockets(finalOwnerEmail, force = true)
@@ -644,6 +943,7 @@ object Backend {
     suspend fun updatePocket(pocket: AccountPocket) {
         val id = pocket.id ?: return
         try {
+            val hId = pocket.householdId ?: currentHouseholdId()
             val updateJson = buildJsonObject {
                 if (pocket.accountId != 0L) put("account_id", pocket.accountId)
                 put("account_name", pocket.accountName)
@@ -652,10 +952,14 @@ object Backend {
                 put("balance", pocket.balance)
                 put("target_amount", pocket.targetAmount)
                 put("color_hex", pocket.colorHex)
+                if (!hId.isNullOrBlank()) put("household_id", hId)
             }
             client.from("account_pockets").update(updateJson) {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
             refreshPockets(pocket.ownerEmail, force = true)
@@ -667,9 +971,13 @@ object Backend {
 
     suspend fun deletePocket(id: Long) {
         try {
+            val hId = currentHouseholdId()
             client.from("account_pockets").delete {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
             refreshPockets(force = true)
@@ -680,15 +988,27 @@ object Backend {
     }
 
     suspend fun getCdtsForUser(email: String): List<CdtItem> {
-        if (email.isBlank()) return emptyList()
+        val hId = currentHouseholdId()
         return try {
-            client.from("cdts")
-                .select {
-                    filter {
-                        eq("owner_email", email)
+            if (!hId.isNullOrBlank()) {
+                client.from("cdts")
+                    .select {
+                        filter {
+                            eq("household_id", hId)
+                        }
                     }
-                }
-                .decodeList<CdtItem>()
+                    .decodeList<CdtItem>()
+            } else if (email.isNotBlank()) {
+                client.from("cdts")
+                    .select {
+                        filter {
+                            eq("owner_email", email)
+                        }
+                    }
+                    .decodeList<CdtItem>()
+            } else {
+                emptyList()
+            }
         } catch (_: Exception) {
             emptyList()
         }
@@ -698,6 +1018,7 @@ object Backend {
         try {
             val userEmail = currentUserEmail() ?: ""
             val finalOwnerEmail = if (cdt.ownerEmail.isNotBlank()) cdt.ownerEmail else userEmail
+            val hId = cdt.householdId ?: currentHouseholdId()
             val insertJson = buildJsonObject {
                 if (cdt.accountId != null && cdt.accountId != 0L) put("account_id", cdt.accountId)
                 put("account_name", cdt.accountName)
@@ -709,6 +1030,7 @@ object Backend {
                 put("start_date", cdt.startDate)
                 put("end_date", cdt.endDate)
                 put("status", cdt.status)
+                if (!hId.isNullOrBlank()) put("household_id", hId)
             }
             client.from("cdts").insert(insertJson)
             refreshCdts(finalOwnerEmail, force = true)
@@ -723,7 +1045,8 @@ object Backend {
                         account = cdt.accountName,
                         destinationAccount = "CDT: ${cdt.name}",
                         date = if (cdt.startDate.isNotBlank()) cdt.startDate else todayDateString(),
-                        createdBy = finalOwnerEmail
+                        createdBy = finalOwnerEmail,
+                        householdId = hId
                     )
                 )
             }
@@ -736,9 +1059,13 @@ object Backend {
     suspend fun redeemCdt(cdt: CdtItem, finalAmountReceived: Double) {
         val id = cdt.id ?: return
         try {
+            val hId = cdt.householdId ?: currentHouseholdId()
             client.from("cdts").update(buildJsonObject { put("status", "MATURED") }) {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
             refreshCdts(cdt.ownerEmail, force = true)
@@ -756,7 +1083,8 @@ object Backend {
                     account = "CDT: ${cdt.name}",
                     destinationAccount = cdt.accountName,
                     date = todayDateString(),
-                    createdBy = finalOwnerEmail
+                    createdBy = finalOwnerEmail,
+                    householdId = hId
                 )
             )
         } catch (e: Exception) {
@@ -767,9 +1095,13 @@ object Backend {
 
     suspend fun deleteCdt(id: Long) {
         try {
+            val hId = currentHouseholdId()
             client.from("cdts").delete {
                 filter {
                     eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
                 }
             }
             refreshCdts(force = true)
@@ -805,11 +1137,94 @@ object Backend {
             account = srcAccount,
             destinationAccount = destAccount,
             date = todayDateString(),
-            createdBy = userEmail
+            createdBy = userEmail,
+            householdId = pocket.householdId ?: currentHouseholdId()
         )
         addTransaction(tx)
     }
+
+    suspend fun getPersonalDebts(): List<PersonalDebt> {
+        val hId = currentHouseholdId()
+        return try {
+            if (!hId.isNullOrBlank()) {
+                client.from("personal_debts")
+                    .select { filter { eq("household_id", hId) } }
+                    .decodeList<PersonalDebt>()
+                    .sortedWith(compareBy<PersonalDebt> { it.isSettled }.thenByDescending { it.createdAt ?: "" })
+            } else {
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun addPersonalDebt(debt: PersonalDebt) {
+        try {
+            val hId = debt.householdId ?: currentHouseholdId()
+            val insertJson = buildJsonObject {
+                put("person_name", debt.personName)
+                if (!debt.description.isNullOrBlank()) {
+                    put("description", debt.description)
+                }
+                put("total_amount", debt.totalAmount)
+                put("remaining_amount", debt.remainingAmount)
+                put("debt_type", debt.debtType)
+                put("is_settled", debt.isSettled)
+                if (!hId.isNullOrBlank()) {
+                    put("household_id", hId)
+                }
+            }
+            client.from("personal_debts").insert(insertJson)
+            refreshPersonalDebts(force = true)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun payPersonalDebt(debt: PersonalDebt, paymentAmount: Double) {
+        val id = debt.id ?: return
+        try {
+            val hId = debt.householdId ?: currentHouseholdId()
+            val newRemaining = maxOf(0.0, debt.remainingAmount - paymentAmount)
+            val isSettled = newRemaining <= 0.0
+
+            val updateJson = buildJsonObject {
+                put("remaining_amount", newRemaining)
+                put("is_settled", isSettled)
+            }
+            client.from("personal_debts").update(updateJson) {
+                filter {
+                    eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
+                }
+            }
+            refreshPersonalDebts(force = true)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun deletePersonalDebt(id: String) {
+        try {
+            val hId = currentHouseholdId()
+            client.from("personal_debts").delete {
+                filter {
+                    eq("id", id)
+                    if (!hId.isNullOrBlank()) {
+                        eq("household_id", hId)
+                    }
+                }
+            }
+            refreshPersonalDebts(force = true)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
 }
+
 
 fun calculateNextDueDate(currentDueDate: String, frequency: String): String {
     val parts = currentDueDate.trim().split("-")

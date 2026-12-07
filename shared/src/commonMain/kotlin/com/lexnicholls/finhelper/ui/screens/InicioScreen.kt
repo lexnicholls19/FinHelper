@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lexnicholls.finhelper.AccountItem
@@ -100,13 +101,13 @@ fun InicioSectionDesktop(
             ) {
                 OledCard(modifier = Modifier.weight(1f)) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Balance Neto", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED)
+                        Text("Disponible Libre", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = summary.totalNetWorth.formatCop(),
+                            text = summary.freeAvailableBalance.formatCop(),
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (summary.totalNetWorth >= 0) OLED_TEXT_PRIMARY else OLED_RED
+                            color = if (summary.freeAvailableBalance >= 0) OLED_TEXT_PRIMARY else OLED_RED
                         )
                     }
                 }
@@ -148,7 +149,7 @@ fun InicioSectionDesktop(
                         TextButton(onClick = onCopyFixed) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(CopyIcon, contentDescription = null, tint = OLED_GREEN, modifier = Modifier.size(14.dp))
-                                Text("Copiar fijos del mes anterior", fontSize = 12.sp, color = OLED_GREEN)
+                                Text("Copiar fijos del mes anterior", fontSize = 12.sp, color = OLED_GREEN, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -280,20 +281,23 @@ fun InicioSectionMobile(
                 text = "Hola, ${getPersonName(userEmail, userEmail, customDisplayName)}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = OLED_TEXT_PRIMARY
+                color = OLED_TEXT_PRIMARY,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
 
             if (!isDesktopPlatform()) {
                 if (isAutoListenerActive) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(OLED_GREEN))
-                        Text("Auto-registro activo", color = OLED_TEXT_MUTED, fontSize = 11.sp)
+                        Text("Auto-registro activo", color = OLED_TEXT_MUTED, fontSize = 11.sp, maxLines = 1)
                     }
                 } else {
                     TextButton(onClick = { openNotificationListenerSettings() }, contentPadding = PaddingValues(0.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(LightbulbIcon, contentDescription = null, tint = OLED_AMBER, modifier = Modifier.size(14.dp))
-                            Text("Activar auto-registro", color = OLED_AMBER, fontSize = 11.sp)
+                            Text("Activar auto-registro", color = OLED_AMBER, fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -322,7 +326,7 @@ fun InicioSectionMobile(
                 ) {
                     Text("Mes sin movimientos.", style = MaterialTheme.typography.bodySmall, color = OLED_TEXT_MUTED)
                     TextButton(onClick = onCopyFixed) {
-                        Text("Copiar fijos del mes anterior", fontSize = 11.sp, color = OLED_GREEN)
+                        Text("Copiar fijos del mes anterior", fontSize = 11.sp, color = OLED_GREEN, maxLines = 1, softWrap = false)
                     }
                 }
             }

@@ -84,4 +84,32 @@ actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) {
     androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
 }
 
+actual fun generateUuid(): String = java.util.UUID.randomUUID().toString()
+
+@androidx.compose.runtime.Composable
+actual fun ResponsiveAppWrapper(content: @androidx.compose.runtime.Composable () -> Unit) {
+    val currentDensity = androidx.compose.ui.platform.LocalDensity.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val screenWidthDp = configuration.screenWidthDp
+
+    val fontScale = currentDensity.fontScale.coerceAtMost(1.0f)
+    val scaleFactor = if (screenWidthDp < 380) {
+        (screenWidthDp / 390f).coerceIn(0.85f, 1.0f)
+    } else {
+        1.0f
+    }
+    val adjustedDensity = currentDensity.density * scaleFactor
+
+    val responsiveDensity = androidx.compose.ui.unit.Density(
+        density = adjustedDensity,
+        fontScale = fontScale
+    )
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides responsiveDensity
+    ) {
+        content()
+    }
+}
+
 

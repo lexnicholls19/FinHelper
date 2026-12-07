@@ -72,8 +72,9 @@ fun MonthSelectorRow(
             color = OLED_TEXT_PRIMARY,
             textAlign = TextAlign.Center,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(145.dp)
+            modifier = Modifier.widthIn(min = 120.dp, max = 170.dp)
         )
 
         OutlinedButton(

@@ -11,6 +11,7 @@ data class FinancialSummary(
     val totalCdtsInvested: Double = 0.0,
     val totalUsedCredit: Double = 0.0,
     val totalNetWorth: Double = 0.0,
+    val freeAvailableBalance: Double = 0.0,
     val monthlyIncome: Double = 0.0,
     val monthlyExpenses: Double = 0.0,
     val monthlyNetFlow: Double = 0.0
@@ -24,18 +25,24 @@ fun calculateFinancialSummary(
     var liquidBalance = 0.0
     var totalPockets = 0.0
     var totalUsedCredit = 0.0
-
-    for (state in accountStates) {
-        if (state.account.type == "CREDIT") {
-            totalUsedCredit += state.usedCredit
-        } else {
-            liquidBalance += state.accumulatedBalance
-            totalPockets += state.pocketsTotal
-        }
-    }
+    var totalAvailableCredit = 0.0
+    var freeAvailableBalance = 0.0
 
     val activeCdts = cdts.filter { it.status == "ACTIVE" }
     val totalCdtsInvested = activeCdts.sumOf { it.principalAmount }
+
+    for (state in accountStates) {
+        if (state.account.isCredit) {
+            totalUsedCredit += state.usedCredit
+            totalAvailableCredit += state.availableCredit
+            freeAvailableBalance += maxOf(0.0, state.availableCredit)
+        } else {
+            liquidBalance += state.accumulatedBalance
+            totalPockets += state.pocketsTotal
+            val accountFreeBalance = maxOf(0.0, state.accumulatedBalance - state.pocketsTotal)
+            freeAvailableBalance += accountFreeBalance
+        }
+    }
 
     val monthlyIncome = monthTransactions.filter { it.type == "INCOME" }.sumOf { it.amount }
     val monthlyExpenses = monthTransactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
@@ -49,11 +56,14 @@ fun calculateFinancialSummary(
         totalCdtsInvested = totalCdtsInvested,
         totalUsedCredit = totalUsedCredit,
         totalNetWorth = totalNetWorth,
+        freeAvailableBalance = freeAvailableBalance,
         monthlyIncome = monthlyIncome,
         monthlyExpenses = monthlyExpenses,
         monthlyNetFlow = monthlyNetFlow
     )
 }
+
+
 
 data class CategoryExpenseBreakdown(
     val category: String,

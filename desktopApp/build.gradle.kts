@@ -23,7 +23,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "FinHelper"
-            packageVersion = "1.1.0"
+            packageVersion = "1.2.0"
 
             windows {
                 upgradeUuid = "b8c4e2a1-7f3d-4c9a-9e2b-5d1a8f6c3e04"

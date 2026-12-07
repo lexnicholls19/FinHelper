@@ -23,3 +23,8 @@ expect fun zipBytes(entries: Map<String, ByteArray>): ByteArray
 @androidx.compose.runtime.Composable
 expect fun BackHandler(enabled: Boolean = true, onBack: () -> Unit)
 
+expect fun generateUuid(): String
+
+@androidx.compose.runtime.Composable
+expect fun ResponsiveAppWrapper(content: @androidx.compose.runtime.Composable () -> Unit)
+

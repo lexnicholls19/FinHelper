@@ -59,8 +59,15 @@ class FinancialDomainTest {
             Transaction(amount = 300.0, type = "EXPENSE", date = "2026-03-02")
         )
 
+        val creditAcc = AccountItem(id = 2L, ownerEmail = "a@b.com", name = "Visa", type = "CREDIT", creditLimit = 2000.0)
+        val creditState = calculateAccountDetails(
+            creditAcc,
+            listOf(Transaction(amount = 500.0, type = "EXPENSE", account = "Visa", date = "2026-03-01")),
+            2026, 3
+        )
+
         val summary = calculateFinancialSummary(
-            accountStates = listOf(debitState),
+            accountStates = listOf(debitState, creditState),
             cdts = cdts,
             monthTransactions = monthTxs
         )
@@ -68,7 +75,10 @@ class FinancialDomainTest {
         assertEquals(1000.0, summary.liquidBalance)
         assertEquals(200.0, summary.totalPockets)
         assertEquals(500.0, summary.totalCdtsInvested)
-        assertEquals(1700.0, summary.totalNetWorth) // 1000 + 200 + 500 = 1700
+        assertEquals(500.0, summary.totalUsedCredit)
+        assertEquals(1500.0, creditState.availableCredit)
+        assertEquals(1200.0, summary.totalNetWorth) // (1000 + 200 + 500) - 500 = 1200
+        assertEquals(2300.0, summary.freeAvailableBalance) // (1000 - 200) + 1500 = 2300
         assertEquals(1000.0, summary.monthlyIncome)
         assertEquals(300.0, summary.monthlyExpenses)
         assertEquals(700.0, summary.monthlyNetFlow)

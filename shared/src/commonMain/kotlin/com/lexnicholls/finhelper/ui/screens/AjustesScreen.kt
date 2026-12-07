@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lexnicholls.finhelper.AccountItem
@@ -27,15 +28,19 @@ import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.TrashIcon
 import com.lexnicholls.finhelper.WarningIcon
 import com.lexnicholls.finhelper.domain.AccountDetailState
+import com.lexnicholls.finhelper.domain.isCredit
 import com.lexnicholls.finhelper.exportAndUploadToDrive
 import com.lexnicholls.finhelper.generateMonthlyExcel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.lexnicholls.finhelper.getPreference
+import com.lexnicholls.finhelper.savePreference
 import com.lexnicholls.finhelper.isDesktopPlatform
 import com.lexnicholls.finhelper.isNotificationListenerEnabled
 import com.lexnicholls.finhelper.openNotificationListenerSettings
 import com.lexnicholls.finhelper.rememberDriveConsentLauncher
+import com.lexnicholls.finhelper.ui.components.DriveFolderPickerDialog
 import com.lexnicholls.finhelper.domain.getAccountItemForName
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.ui.components.*
@@ -70,6 +75,10 @@ fun AjustesSectionDesktop(
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var pendingExportLambda by remember { mutableStateOf<(() -> Unit)?>(null) }
 
+    var driveFolderId by remember { mutableStateOf(getPreference("drive_folder_id", "")) }
+    var driveFolderName by remember { mutableStateOf(getPreference("drive_folder_name", "").ifBlank { "Mi unidad (Raíz)" }) }
+    var showFolderPickerDialog by remember { mutableStateOf(false) }
+
     val handleConsentLaunch = rememberDriveConsentLauncher {
         pendingExportLambda?.invoke()
     }
@@ -94,7 +103,7 @@ fun AjustesSectionDesktop(
                         currentYear = selectedYear,
                         currentMonth = selectedMonth
                     )
-                    exportAndUploadToDrive(fileName, bytes, selectedYear.toString())
+                    exportAndUploadToDrive(fileName, bytes, selectedYear.toString(), driveFolderId, driveFolderName)
                 }
                 result.fold(
                     onSuccess = { msg -> exportMessage = msg },
@@ -173,7 +182,7 @@ fun AjustesSectionDesktop(
                         colors = ButtonDefaults.buttonColors(containerColor = OLED_GREEN, contentColor = Color.White),
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("Guardar Nombre", fontWeight = FontWeight.Bold)
+                        Text("Guardar Nombre", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -197,6 +206,36 @@ fun AjustesSectionDesktop(
                         color = OLED_TEXT_MUTED
                     )
 
+                    // Carpeta destino en Google Drive
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Carpeta destino en Drive:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OLED_TEXT_MUTED
+                            )
+                            Text(
+                                text = driveFolderName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = OLED_GREEN,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        TextButton(
+                            onClick = { showFolderPickerDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Cambiar carpeta", fontSize = 11.sp, color = OLED_AMBER, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
+                    }
+
                     Button(
                         onClick = { performExport() },
                         enabled = !isExporting,
@@ -215,10 +254,10 @@ fun AjustesSectionDesktop(
                                     color = OLED_GREEN,
                                     strokeWidth = 2.dp
                                 )
-                                Text("Generando y guardando...", fontWeight = FontWeight.Bold)
+                                Text("Generando y guardando...", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             } else {
                                 Icon(DownloadIcon, contentDescription = null, tint = OLED_GREEN, modifier = Modifier.size(18.dp))
-                                Text("Exportar mes actual a Google Drive", fontWeight = FontWeight.Bold)
+                                Text("Exportar mes actual a Google Drive", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -277,115 +316,162 @@ fun AjustesSectionDesktop(
                     activeAccounts.forEach { accName ->
                         val accItem = getAccountItemForName(accName, accountItems, userEmail)
                         val isPrincipal = accName.equals(principalAccount, ignoreCase = true)
-                        val isCredit = accItem.type == "CREDIT"
+                        val isCredit = accItem.isCredit
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, OLED_BORDER, RoundedCornerShape(10.dp))
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = OLED_SURFACE,
+                            border = BorderStroke(1.dp, OLED_BORDER)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = accName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = OLED_TEXT_PRIMARY
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = if (isCredit) OLED_AMBER.copy(alpha = 0.15f) else OLED_GREEN.copy(alpha = 0.15f)
+                                // 1. Fila Superior
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = if (isCredit) "Crédito (${accItem.creditLimit.formatCop()})" else "Débito",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isCredit) OLED_AMBER else OLED_GREEN,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                                if (accItem.initialBalance != 0.0 || accItem.balanceStartDate.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = OLED_SURFACE
+                                    // Columna izquierda con Nombre y Badges
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        val detailsText = buildString {
-                                            if (accItem.initialBalance != 0.0) append("Ini: ${accItem.initialBalance.formatCop()}")
-                                            if (accItem.balanceStartDate.isNotBlank()) {
-                                                if (isNotEmpty()) append(" • ")
-                                                append("Desde: ${accItem.balanceStartDate}")
-                                            }
-                                        }
                                         Text(
-                                            text = detailsText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = OLED_TEXT_MUTED,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            text = accName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = OLED_TEXT_PRIMARY,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    }
-                                }
-                                if (isPrincipal) {
-                                    Surface(
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = OLED_GREEN.copy(alpha = 0.15f)
-                                    ) {
+
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Icon(StarIcon, contentDescription = null, tint = OLED_GREEN, modifier = Modifier.size(12.dp))
-                                            Text("Principal", style = MaterialTheme.typography.labelSmall, color = OLED_GREEN)
+                                            Surface(
+                                                shape = RoundedCornerShape(4.dp),
+                                                color = if (isCredit) OLED_AMBER.copy(alpha = 0.15f) else OLED_GREEN.copy(alpha = 0.15f)
+                                            ) {
+                                                Text(
+                                                    text = if (isCredit) "Crédito (${accItem.creditLimit.formatCop()})" else "Débito",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isCredit) OLED_AMBER else OLED_GREEN,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            if (accItem.initialBalance != 0.0 || accItem.balanceStartDate.isNotBlank()) {
+                                                val detailsText = buildString {
+                                                    if (accItem.initialBalance != 0.0) append("Ini: ${accItem.initialBalance.formatCop()}")
+                                                    if (accItem.balanceStartDate.isNotBlank()) {
+                                                        if (isNotEmpty()) append(" • ")
+                                                        append("Desde: ${accItem.balanceStartDate}")
+                                                    }
+                                                }
+                                                Text(
+                                                    text = detailsText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = OLED_TEXT_MUTED,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            if (isPrincipal) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    color = OLED_GREEN.copy(alpha = 0.15f)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    ) {
+                                                        Icon(StarIcon, contentDescription = null, tint = OLED_GREEN, modifier = Modifier.size(12.dp))
+                                                        Text("Principal", style = MaterialTheme.typography.labelSmall, color = OLED_GREEN, maxLines = 1)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
-                                }
-                            }
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(
-                                    onClick = { accountToEditState = accItem },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = EditIcon,
-                                        contentDescription = "Editar cuenta",
-                                        tint = OLED_TEXT_MUTED,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                                    Spacer(modifier = Modifier.width(8.dp))
 
-                                if (!isPrincipal) {
-                                    TextButton(
-                                        onClick = { onSetPrincipalAccount(accName) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                    // Columna derecha con Botones Editar y Eliminar
+                                    Row(
+                                        modifier = Modifier.wrapContentWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Hacer principal", fontSize = 11.sp, color = OLED_TEXT_MUTED)
-                                    }
-
-                                    if (activeAccounts.size > 1) {
                                         IconButton(
-                                            onClick = { onDeleteAccount(accName) },
+                                            onClick = { accountToEditState = accItem },
                                             modifier = Modifier.size(28.dp)
                                         ) {
                                             Icon(
-                                                imageVector = TrashIcon,
-                                                contentDescription = "Eliminar cuenta",
-                                                tint = OLED_RED,
+                                                imageVector = EditIcon,
+                                                contentDescription = "Editar cuenta",
+                                                tint = OLED_TEXT_MUTED,
                                                 modifier = Modifier.size(16.dp)
                                             )
+                                        }
+
+                                        if (!isPrincipal && activeAccounts.size > 1) {
+                                            IconButton(
+                                                onClick = { onDeleteAccount(accName) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = TrashIcon,
+                                                    contentDescription = "Eliminar cuenta",
+                                                    tint = OLED_RED,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 2. Fila Inferior ("Hacer principal" si aplica)
+                                if (!isPrincipal) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = { onSetPrincipalAccount(accName) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(28.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(StarIcon, contentDescription = null, tint = OLED_TEXT_MUTED, modifier = Modifier.size(12.dp))
+                                                Text(
+                                                    text = "Hacer principal",
+                                                    fontSize = 11.sp,
+                                                    color = OLED_TEXT_MUTED,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+
                 }
             }
 
@@ -458,7 +544,7 @@ fun AjustesSectionDesktop(
                         onClick = { scope.launch { Backend.signOut() } },
                         colors = ButtonDefaults.buttonColors(containerColor = OLED_RED, contentColor = OLED_TEXT_PRIMARY)
                     ) {
-                        Text("Cerrar Sesión", fontWeight = FontWeight.Bold)
+                        Text("Cerrar Sesión", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -507,6 +593,28 @@ fun AjustesSectionDesktop(
                 }
                 showAddAccountDialog = false
                 accountToEditState = null
+            }
+        )
+    }
+
+    if (showFolderPickerDialog) {
+        DriveFolderPickerDialog(
+            initialFolderId = driveFolderId,
+            initialFolderName = driveFolderName,
+            onDismiss = { showFolderPickerDialog = false },
+            onFolderSelected = { id, name ->
+                driveFolderId = id
+                driveFolderName = name
+                savePreference("drive_folder_id", id)
+                savePreference("drive_folder_name", name)
+                showFolderPickerDialog = false
+            },
+            onRequestConsent = { ex ->
+                pendingExportLambda = { showFolderPickerDialog = true }
+                val launched = handleConsentLaunch(ex)
+                if (!launched) {
+                    exportMessage = "Error: Se requiere autorización de Google Drive"
+                }
             }
         )
     }

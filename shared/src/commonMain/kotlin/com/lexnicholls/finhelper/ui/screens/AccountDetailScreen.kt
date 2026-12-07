@@ -25,6 +25,7 @@ import com.lexnicholls.finhelper.CdtItem
 import com.lexnicholls.finhelper.PlusIcon
 import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.domain.AccountDetailState
+import com.lexnicholls.finhelper.domain.isCredit
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.ui.components.*
 import com.lexnicholls.finhelper.util.*
@@ -52,7 +53,7 @@ fun AccountDetailScreen(
     onDeleteCdt: (Long) -> Unit = {}
 ) {
     val acc = accountState.account
-    val isCredit = acc.type == "CREDIT"
+    val isCredit = acc.isCredit
     val accName = acc.name.trim()
 
     var filterPill by remember { mutableStateOf("Movimientos del mes") }
@@ -434,55 +435,101 @@ fun AccountDetailScreen(
             }
         }
 
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = OLED_BG,
-                modifier = Modifier.border(1.dp, OLED_BORDER, RoundedCornerShape(20.dp))
+            // Fila 1: Título de sección y Botón "+ Movimiento"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(modifier = Modifier.padding(2.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (filterPill == "Movimientos del mes") OLED_SURFACE else Color.Transparent,
-                        modifier = Modifier.clickable { filterPill = "Movimientos del mes" }
+                Text(
+                    text = "Movimientos (${relevantTransactions.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = OLED_TEXT_PRIMARY
+                )
+
+                Button(
+                    onClick = { onAddTxForAccount(acc.name) },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OLED_BG),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(14.dp))
                         Text(
-                            text = "Movimientos del mes",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = if (filterPill == "Movimientos del mes") FontWeight.Bold else FontWeight.Normal,
-                            color = if (filterPill == "Movimientos del mes") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (filterPill == "Historial completo") OLED_SURFACE else Color.Transparent,
-                        modifier = Modifier.clickable { filterPill = "Historial completo" }
-                    ) {
-                        Text(
-                            text = "Historial completo",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = if (filterPill == "Historial completo") FontWeight.Bold else FontWeight.Normal,
-                            color = if (filterPill == "Historial completo") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            text = "Movimiento",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
 
-            Button(
-                onClick = { onAddTxForAccount(acc.name) },
+            // Fila 2: Selector de pestañas a ancho completo
+            Surface(
                 shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OLED_BG),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                color = OLED_BG,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, OLED_BORDER, RoundedCornerShape(20.dp))
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(14.dp))
-                    Text("Movimiento", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(2.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (filterPill == "Movimientos del mes") OLED_SURFACE else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { filterPill = "Movimientos del mes" }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Movimientos del mes",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (filterPill == "Movimientos del mes") FontWeight.Bold else FontWeight.Normal,
+                                color = if (filterPill == "Movimientos del mes") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (filterPill == "Historial completo") OLED_SURFACE else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { filterPill = "Historial completo" }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Historial completo",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (filterPill == "Historial completo") FontWeight.Bold else FontWeight.Normal,
+                                color = if (filterPill == "Historial completo") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
