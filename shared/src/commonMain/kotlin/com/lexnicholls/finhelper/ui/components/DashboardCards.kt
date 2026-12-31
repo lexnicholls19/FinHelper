@@ -26,13 +26,14 @@ import com.lexnicholls.finhelper.domain.AccountDetailState
 import com.lexnicholls.finhelper.domain.FinancialSummary
 import com.lexnicholls.finhelper.domain.calculateCategoryExpenses
 import com.lexnicholls.finhelper.domain.calculateMonthlyEvolution
+import com.lexnicholls.finhelper.domain.isCredit
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.util.*
 
 @Composable
 fun SummaryCard(summary: FinancialSummary) {
     SummaryCard(
-        balance = summary.totalNetWorth,
+        balance = summary.freeAvailableBalance,
         totalIncome = summary.monthlyIncome,
         totalExpenses = summary.monthlyExpenses
     )
@@ -42,7 +43,7 @@ fun SummaryCard(summary: FinancialSummary) {
 fun SummaryCard(balance: Double, totalIncome: Double, totalExpenses: Double) {
     OledCard {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Balance Neto", style = MaterialTheme.typography.labelMedium, color = OLED_TEXT_MUTED)
+            Text("Disponible Libre", style = MaterialTheme.typography.labelMedium, color = OLED_TEXT_MUTED)
             Text(
                 text = balance.formatCop(),
                 style = MaterialTheme.typography.headlineLarge,
@@ -87,7 +88,7 @@ fun AccountsHorizontalCarousel(
         accountDetailStates.sortedWith(
             compareByDescending<AccountDetailState> { it.account.name.equals(principalAccount, ignoreCase = true) }
                 .thenByDescending {
-                    if (it.account.type == "CREDIT") it.usedCredit != 0.0
+                    if (it.account.isCredit) it.usedCredit != 0.0
                     else it.accumulatedBalance != 0.0
                 }
         )
@@ -98,7 +99,7 @@ fun AccountsHorizontalCarousel(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(sortedStates, key = { it.account.name }) { state ->
                 val acc = state.account
-                val isCredit = acc.type == "CREDIT"
+                val isCredit = acc.isCredit
                 val isPrincipal = acc.name.equals(principalAccount, ignoreCase = true)
 
                 OledCard(
@@ -221,7 +222,7 @@ fun CategoryBreakdownCard(
                         border = BorderStroke(1.dp, OLED_GREEN),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
-                        Text("+ Registrar primer gasto", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("+ Registrar primer gasto", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             } else {

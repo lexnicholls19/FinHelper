@@ -24,14 +24,18 @@ import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val BASE_FOLDER_ID = "" // Replace with your Google Drive root folder ID if needed
+private const val BASE_FOLDER_ID = ""
 
 actual suspend fun exportAndUploadToDrive(
     fileName: String,
     bytes: ByteArray,
-    year: String
+    year: String,
+    folderId: String,
+    folderName: String
 ): Result<String> = withContext(Dispatchers.IO) {
     val extractedYear = year.ifBlank { extractYearFromFileName(fileName) }
+    val baseFolderId = if (folderId.isNotBlank()) folderId else "root"
+    val baseFolderName = folderName.trim()
     var lastErrorReason: String? = null
 
     try {
@@ -41,13 +45,24 @@ actual suspend fun exportAndUploadToDrive(
         }
 
         if (accessToken.isNotBlank()) {
-            val targetFolderId = fetchYearFolderId(extractedYear, accessToken)
-                ?: createYearFolder(extractedYear, accessToken)
-                ?: BASE_FOLDER_ID
+            val targetFolderId = if (baseFolderName.equals(extractedYear, ignoreCase = true)) {
+                baseFolderId
+            } else {
+                fetchYearFolderId(extractedYear, baseFolderId, accessToken)
+                    ?: createYearFolder(extractedYear, baseFolderId, accessToken)
+                    ?: baseFolderId
+            }
 
             val existingFileId = fetchExistingFileId(fileName, targetFolderId, accessToken)
 
-            val uploadResult = executeWithRetry(fileName, bytes, targetFolderId, existingFileId, accessToken)
+            var uploadResult = executeWithRetry(fileName, bytes, targetFolderId, existingFileId, accessToken)
+
+            // Fallback to root if targetFolderId returned 404 (folder deleted from Drive)
+            if (uploadResult.isFailure && uploadResult.exceptionOrNull()?.message?.contains("404") == true && targetFolderId != "root") {
+                Log.w("FinHelperExport", "Target folder $targetFolderId returned 404. Fallback to root folder...")
+                val rootFileId = fetchExistingFileId(fileName, "root", accessToken)
+                uploadResult = executeWithRetry(fileName, bytes, "root", rootFileId, accessToken)
+            }
 
             if (uploadResult.isSuccess) {
                 return@withContext Result.success("Subido a Google Drive: $fileName")
@@ -73,6 +88,92 @@ actual suspend fun exportAndUploadToDrive(
         Result.failure(Exception("Guardado en Documentos/Presupuestos Mensuales/$extractedYear/$fileName$reason"))
     } catch (e: Exception) {
         Result.failure(Exception("Error al guardar respaldo local: ${e.message}"))
+    }
+}
+
+actual suspend fun listDriveFolders(parentId: String): Result<List<DriveFolder>> = withContext(Dispatchers.IO) {
+    val parent = if (parentId.isBlank()) "root" else parentId
+    try {
+        var accessToken = obtainAccessToken(forceRefresh = false)
+        if (accessToken.isBlank()) {
+            accessToken = obtainAccessToken(forceRefresh = true)
+        }
+        if (accessToken.isBlank()) {
+            return@withContext Result.failure(Exception("No se obtuvo token de autorización para Google Drive"))
+        }
+
+        val q = "mimeType = 'application/vnd.google-apps.folder' and '$parent' in parents and trashed = false"
+        val encodedQ = URLEncoder.encode(q, "UTF-8")
+        val url = URL("https://www.googleapis.com/drive/v3/files?q=$encodedQ&fields=files(id,name)&orderBy=name")
+        val conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.setRequestProperty("Authorization", "Bearer $accessToken")
+
+        if (conn.responseCode in 200..299) {
+            val responseText = conn.inputStream.bufferedReader().use { it.readText() }
+            val folders = parseDriveFoldersListJson(responseText)
+            Result.success(folders)
+        } else if (conn.responseCode == 401) {
+            val freshToken = obtainAccessToken(forceRefresh = true)
+            if (freshToken.isNotBlank()) {
+                val conn2 = url.openConnection() as HttpURLConnection
+                conn2.requestMethod = "GET"
+                conn2.setRequestProperty("Authorization", "Bearer $freshToken")
+                if (conn2.responseCode in 200..299) {
+                    val responseText = conn2.inputStream.bufferedReader().use { it.readText() }
+                    val folders = parseDriveFoldersListJson(responseText)
+                    return@withContext Result.success(folders)
+                }
+            }
+            Result.failure(Exception("HTTP 401: Token de Google Drive expirado"))
+        } else {
+            val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Error ${conn.responseCode}"
+            Result.failure(Exception("HTTP ${conn.responseCode}: $errorBody"))
+        }
+    } catch (e: DriveConsentRequiredException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
+actual suspend fun createDriveFolder(name: String, parentId: String): Result<DriveFolder> = withContext(Dispatchers.IO) {
+    val parent = if (parentId.isBlank()) "root" else parentId
+    try {
+        var accessToken = obtainAccessToken(forceRefresh = false)
+        if (accessToken.isBlank()) {
+            accessToken = obtainAccessToken(forceRefresh = true)
+        }
+        if (accessToken.isBlank()) {
+            return@withContext Result.failure(Exception("No se obtuvo token de autorización para Google Drive"))
+        }
+
+        val url = URL("https://www.googleapis.com/drive/v3/files")
+        val conn = url.openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("Authorization", "Bearer $accessToken")
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+
+        val jsonBody = "{\"name\":\"$name\",\"mimeType\":\"application/vnd.google-apps.folder\",\"parents\":[\"$parent\"]}"
+        conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+
+        if (conn.responseCode in 200..299) {
+            val responseText = conn.inputStream.bufferedReader().use { it.readText() }
+            val id = extractIdFromJson(responseText)
+            if (!id.isNullOrBlank()) {
+                Result.success(DriveFolder(id, name))
+            } else {
+                Result.failure(Exception("No se obtuvo ID de la carpeta creada"))
+            }
+        } else {
+            val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Error ${conn.responseCode}"
+            Result.failure(Exception("HTTP ${conn.responseCode}: $errorBody"))
+        }
+    } catch (e: DriveConsentRequiredException) {
+        Result.failure(e)
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 }
 
@@ -133,7 +234,7 @@ private suspend fun obtainAccessToken(forceRefresh: Boolean = false): String {
     // 1. GoogleAuthUtil
     if (userEmail.isNotBlank()) {
         try {
-            val scopeStr = "oauth2:https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive"
+            val scopeStr = "oauth2:https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/drive"
             val token = GoogleAuthUtil.getToken(ctx, userEmail, scopeStr)
             if (token.isNotBlank()) {
                 savePreference("google_drive_oauth_token", token)
@@ -152,6 +253,7 @@ private suspend fun obtainAccessToken(forceRefresh: Boolean = false): String {
         try {
             val requestedScopes = listOf(
                 Scope("https://www.googleapis.com/auth/drive.file"),
+                Scope("https://www.googleapis.com/auth/drive.metadata.readonly"),
                 Scope("https://www.googleapis.com/auth/drive")
             )
             val authorizationRequest = AuthorizationRequest.builder()
@@ -201,12 +303,11 @@ private suspend fun executeWithRetry(
         Log.w("FinHelperExport", "HTTP 401 Unauthorized encountered. Refreshing token and retrying request...")
         val freshToken = obtainAccessToken(forceRefresh = true)
         if (freshToken.isNotBlank()) {
-            val targetFolder = fetchYearFolderId(extractYearFromFileName(fileName), freshToken) ?: targetFolderId
-            val existingId = fetchExistingFileId(fileName, targetFolder, freshToken)
+            val existingId = fetchExistingFileId(fileName, targetFolderId, freshToken)
             result = if (existingId != null) {
                 patchFileMedia(existingId, bytes, freshToken)
             } else {
-                postMultipartFile(fileName, bytes, targetFolder, freshToken)
+                postMultipartFile(fileName, bytes, targetFolderId, freshToken)
             }
         }
     }
@@ -226,10 +327,10 @@ private fun extractYearFromFileName(fileName: String): String {
     return "2026"
 }
 
-private fun fetchYearFolderId(year: String, accessToken: String): String? {
+private fun fetchYearFolderId(year: String, parentFolderId: String, accessToken: String): String? {
     return try {
-        val parentsClause = if (BASE_FOLDER_ID.isNotBlank()) " and '$BASE_FOLDER_ID' in parents" else ""
-        val q = "name = '$year' and mimeType = 'application/vnd.google-apps.folder'$parentsClause and trashed = false"
+        val parent = if (parentFolderId.isBlank()) "root" else parentFolderId
+        val q = "name = '$year' and mimeType = 'application/vnd.google-apps.folder' and '$parent' in parents and trashed = false"
         val encodedQ = URLEncoder.encode(q, "UTF-8")
         val url = URL("https://www.googleapis.com/drive/v3/files?q=$encodedQ&fields=files(id)")
         val conn = url.openConnection() as HttpURLConnection
@@ -250,8 +351,9 @@ private fun fetchYearFolderId(year: String, accessToken: String): String? {
     }
 }
 
-private fun createYearFolder(year: String, accessToken: String): String? {
+private fun createYearFolder(year: String, parentFolderId: String, accessToken: String): String? {
     return try {
+        val parent = if (parentFolderId.isBlank()) "root" else parentFolderId
         val url = URL("https://www.googleapis.com/drive/v3/files")
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "POST"
@@ -259,8 +361,7 @@ private fun createYearFolder(year: String, accessToken: String): String? {
         conn.setRequestProperty("Authorization", "Bearer $accessToken")
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
 
-        val parentsJson = if (BASE_FOLDER_ID.isNotBlank()) ",\"parents\":[\"$BASE_FOLDER_ID\"]" else ""
-        val jsonBody = "{\"name\":\"$year\",\"mimeType\":\"application/vnd.google-apps.folder\"$parentsJson}"
+        val jsonBody = "{\"name\":\"$year\",\"mimeType\":\"application/vnd.google-apps.folder\",\"parents\":[\"$parent\"]}"
         conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
 
         if (conn.responseCode in 200..299) {
@@ -279,7 +380,7 @@ private fun createYearFolder(year: String, accessToken: String): String? {
 
 private fun fetchExistingFileId(fileName: String, targetFolderId: String, accessToken: String): String? {
     return try {
-        val parentsClause = if (targetFolderId.isNotBlank()) " and '$targetFolderId' in parents" else ""
+        val parentsClause = if (targetFolderId.isNotBlank() && targetFolderId != "root") " and '$targetFolderId' in parents" else ""
         val q = "name = '$fileName'$parentsClause and trashed = false"
         val encodedQ = URLEncoder.encode(q, "UTF-8")
         val url = URL("https://www.googleapis.com/drive/v3/files?q=$encodedQ&fields=files(id)")
@@ -337,7 +438,7 @@ private fun postMultipartFile(fileName: String, bytes: ByteArray, targetFolderId
         conn.setRequestProperty("Authorization", "Bearer $accessToken")
         conn.setRequestProperty("Content-Type", "multipart/related; boundary=$boundary")
 
-        val parentsJson = if (targetFolderId.isNotBlank()) ",\"parents\":[\"$targetFolderId\"]" else ""
+        val parentsJson = if (targetFolderId.isNotBlank() && targetFolderId != "root") ",\"parents\":[\"$targetFolderId\"]" else ""
         val metadataJson = "{\"name\":\"$fileName\",\"mimeType\":\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"$parentsJson}"
 
         val baos = java.io.ByteArrayOutputStream()
@@ -374,6 +475,47 @@ private fun postMultipartFile(fileName: String, bytes: ByteArray, targetFolderId
         Log.e("FinHelperExport", "POST exception: ${e.message}", e)
         Result.failure(e)
     }
+}
+
+private fun parseDriveFoldersListJson(json: String): List<DriveFolder> {
+    val folders = mutableListOf<DriveFolder>()
+    try {
+        val idx = json.indexOf("\"files\"")
+        if (idx < 0) return emptyList()
+        val arrayStart = json.indexOf("[", idx)
+        if (arrayStart < 0) return emptyList()
+        val arrayEnd = json.lastIndexOf("]")
+        if (arrayEnd <= arrayStart) return emptyList()
+
+        val arrayContent = json.substring(arrayStart + 1, arrayEnd)
+        val objects = arrayContent.split("}")
+        for (obj in objects) {
+            val idIndex = obj.indexOf("\"id\"")
+            val nameIndex = obj.indexOf("\"name\"")
+            if (idIndex >= 0 && nameIndex >= 0) {
+                val id = extractJsonStringValue(obj, "id")
+                val name = extractJsonStringValue(obj, "name")
+                if (!id.isNullOrBlank() && !name.isNullOrBlank()) {
+                    folders.add(DriveFolder(id, name))
+                }
+            }
+        }
+    } catch (e: Exception) {
+        Log.e("FinHelperExport", "Error parsing drive folders JSON: ${e.message}")
+    }
+    return folders
+}
+
+private fun extractJsonStringValue(json: String, key: String): String? {
+    val keyIdx = json.indexOf("\"$key\"")
+    if (keyIdx < 0) return null
+    val colonIdx = json.indexOf(":", keyIdx)
+    if (colonIdx < 0) return null
+    val startQuote = json.indexOf("\"", colonIdx)
+    if (startQuote < 0) return null
+    val endQuote = json.indexOf("\"", startQuote + 1)
+    if (endQuote < 0) return null
+    return json.substring(startQuote + 1, endQuote)
 }
 
 private fun extractIdFromJson(json: String): String? {

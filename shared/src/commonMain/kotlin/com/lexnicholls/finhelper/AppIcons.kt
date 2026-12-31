@@ -624,3 +624,33 @@ val EditIcon: ImageVector by lazy {
     }.build()
 }
 
+val FolderIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "FolderIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(22f, 19f)
+            curveTo(22f, 19.5523f, 21.5523f, 20f, 21f, 20f)
+            horizontalLineTo(3f)
+            curveTo(2.44772f, 20f, 2f, 19.5523f, 2f, 19f)
+            verticalLineTo(5f)
+            curveTo(2f, 4.44772f, 2.44772f, 4f, 3f, 4f)
+            horizontalLineTo(9f)
+            lineTo(11f, 7f)
+            horizontalLineTo(21f)
+            curveTo(21.5523f, 7f, 22f, 7.44772f, 22f, 8f)
+            verticalLineTo(19f)
+            close()
+        }
+    }.build()
+}
+

@@ -14,7 +14,9 @@ import kotlin.coroutines.resumeWithException
 actual suspend fun exportAndUploadToDrive(
     fileName: String,
     bytes: ByteArray,
-    year: String
+    year: String,
+    folderId: String,
+    folderName: String
 ): Result<String> = withContext(Dispatchers.IO) {
     val extractedYear = if (year.isNotBlank()) year else extractYearFromFileName(fileName)
     val userHome = System.getProperty("user.home") ?: ""
@@ -55,6 +57,14 @@ actual suspend fun exportAndUploadToDrive(
     } catch (e: Exception) {
         Result.failure(Exception("Error al seleccionar archivo: ${e.message}"))
     }
+}
+
+actual suspend fun listDriveFolders(parentId: String): Result<List<DriveFolder>> = withContext(Dispatchers.IO) {
+    Result.success(emptyList())
+}
+
+actual suspend fun createDriveFolder(name: String, parentId: String): Result<DriveFolder> = withContext(Dispatchers.IO) {
+    Result.failure(Exception("Creación de carpetas en Google Drive disponible en Android"))
 }
 
 @Composable

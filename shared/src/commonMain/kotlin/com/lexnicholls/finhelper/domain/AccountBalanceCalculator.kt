@@ -6,6 +6,13 @@ import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.util.getEndOfMonthDate
 import com.lexnicholls.finhelper.util.parseYearMonth
 
+val AccountItem.isCredit: Boolean
+    get() = type.trim().equals("CREDIT", ignoreCase = true) ||
+            type.trim().equals("CREDITO", ignoreCase = true) ||
+            type.trim().equals("CRÉDITO", ignoreCase = true) ||
+            name.contains("crédito", ignoreCase = true) ||
+            name.contains("credito", ignoreCase = true)
+
 fun getAccountItemForName(name: String, accountItems: List<AccountItem>, userEmail: String): AccountItem {
     val found = accountItems.firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) }
     if (found != null) {
@@ -57,7 +64,7 @@ fun calculateAccountDetails(
     }
 
     val pocketsTotal = pocketsForAccount.sumOf { it.balance }
-    val isCredit = accountItem.type == "CREDIT"
+    val isCredit = accountItem.isCredit
 
     if (isCredit) {
         var historicalExpenses = 0.0

@@ -219,7 +219,7 @@ fun CdtsSummaryCard(
                     }
                 }
                 TextButton(onClick = onOpenAddCdt, contentPadding = PaddingValues(0.dp)) {
-                    Text("+ Nuevo CDT", fontSize = 11.sp, color = OLED_GREEN, fontWeight = FontWeight.Bold)
+                    Text("+ Nuevo CDT", fontSize = 11.sp, color = OLED_GREEN, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
             }
 
