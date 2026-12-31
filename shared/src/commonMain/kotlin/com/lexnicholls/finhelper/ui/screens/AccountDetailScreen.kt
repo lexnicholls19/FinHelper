@@ -19,16 +19,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.lexnicholls.finhelper.AccountItem
 import com.lexnicholls.finhelper.AccountPocket
 import com.lexnicholls.finhelper.ArrowBackIcon
+import com.lexnicholls.finhelper.Backend
 import com.lexnicholls.finhelper.CdtItem
 import com.lexnicholls.finhelper.PlusIcon
 import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.domain.AccountDetailState
-import com.lexnicholls.finhelper.domain.isCredit
 import com.lexnicholls.finhelper.theme.*
+import com.lexnicholls.finhelper.todayDateString
 import com.lexnicholls.finhelper.ui.components.*
 import com.lexnicholls.finhelper.util.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun AccountDetailScreen(
@@ -43,6 +48,7 @@ fun AccountDetailScreen(
     onNextMonth: () -> Unit,
     onEditTx: (Transaction) -> Unit,
     onAddTxForAccount: (String) -> Unit,
+    onAbonoClick: ((creditAccount: AccountItem, usedCredit: Double) -> Unit)? = null,
     onAddPocket: (AccountPocket) -> Unit = {},
     onUpdatePocket: (AccountPocket) -> Unit = {},
     onDeletePocket: (Long) -> Unit = {},
@@ -52,14 +58,18 @@ fun AccountDetailScreen(
     onRedeemCdt: (CdtItem, Double) -> Unit = { _, _ -> },
     onDeleteCdt: (Long) -> Unit = {}
 ) {
+    val scope = rememberCoroutineScope()
     val acc = accountState.account
-    val isCredit = acc.isCredit
+    val isCredit = acc.type == "CREDIT"
     val accName = acc.name.trim()
 
     var filterPill by remember { mutableStateOf("Movimientos del mes") }
     var showCreatePocketDialog by remember { mutableStateOf(false) }
     var selectedPocketForAction by remember { mutableStateOf<AccountPocket?>(null) }
     var selectedPocketForEdit by remember { mutableStateOf<AccountPocket?>(null) }
+    var showAbonoDialog by remember { mutableStateOf(false) }
+    var showAddTxDialog by remember { mutableStateOf(false) }
+    var selectedTxForEdit by remember { mutableStateOf<Transaction?>(null) }
 
     val accountCdts = remember(allCdts, accName) {
         allCdts.filter { it.accountName.trim().equals(accName, ignoreCase = true) }
@@ -76,8 +86,10 @@ fun AccountDetailScreen(
         }
 
         baseList.filter { tx ->
-            tx.account.trim().equals(accName, ignoreCase = true) ||
-                    tx.destinationAccount?.trim()?.equals(accName, ignoreCase = true) == true
+            val isSrc = tx.account.trim().equals(accName, ignoreCase = true)
+            val destAcc = tx.destinationAccount ?: tx.toAccount
+            val isDest = tx.type == "TRANSFER" && destAcc?.trim()?.equals(accName, ignoreCase = true) == true
+            isSrc || isDest
         }.sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id ?: Long.MAX_VALUE })
     }
 
@@ -435,16 +447,44 @@ fun AccountDetailScreen(
             }
         }
 
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Fila 1: Título de sección y Botón "+ Movimiento"
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = OLED_BG,
+                modifier = Modifier.border(1.dp, OLED_BORDER, RoundedCornerShape(20.dp))
             ) {
+<<<<<<< Updated upstream
+                Row(modifier = Modifier.padding(2.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (filterPill == "Movimientos del mes") OLED_SURFACE else Color.Transparent,
+                        modifier = Modifier.clickable { filterPill = "Movimientos del mes" }
+                    ) {
+                        Text(
+                            text = "Movimientos del mes",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (filterPill == "Movimientos del mes") FontWeight.Bold else FontWeight.Normal,
+                            color = if (filterPill == "Movimientos del mes") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (filterPill == "Historial completo") OLED_SURFACE else Color.Transparent,
+                        modifier = Modifier.clickable { filterPill = "Historial completo" }
+                    ) {
+                        Text(
+                            text = "Historial completo",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (filterPill == "Historial completo") FontWeight.Bold else FontWeight.Normal,
+                            color = if (filterPill == "Historial completo") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+=======
                 Text(
                     text = "Movimientos (${relevantTransactions.size})",
                     style = MaterialTheme.typography.titleMedium,
@@ -452,84 +492,93 @@ fun AccountDetailScreen(
                     color = OLED_TEXT_PRIMARY
                 )
 
-                Button(
-                    onClick = { onAddTxForAccount(acc.name) },
-                    shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OLED_BG),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = "Movimiento",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    if (isCredit) {
+                        Button(
+                            onClick = {
+                                if (onAbonoClick != null) {
+                                    onAbonoClick(acc, accountState.usedCredit)
+                                } else {
+                                    showAbonoDialog = true
+                                }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E), contentColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.width(116.dp).height(36.dp)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Abono",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = { onAddTxForAccount(acc.name) },
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444), contentColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.width(116.dp).height(36.dp)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(PlusIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = "Movimiento",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = { onAddTxForAccount(acc.name) },
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OLED_BG),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "Movimiento",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+>>>>>>> Stashed changes
                     }
                 }
             }
 
-            // Fila 2: Selector de pestañas a ancho completo
-            Surface(
+            Button(
+                onClick = { onAddTxForAccount(acc.name) },
                 shape = RoundedCornerShape(20.dp),
-                color = OLED_BG,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, OLED_BORDER, RoundedCornerShape(20.dp))
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OLED_BG),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(2.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (filterPill == "Movimientos del mes") OLED_SURFACE else Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { filterPill = "Movimientos del mes" }
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Movimientos del mes",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (filterPill == "Movimientos del mes") FontWeight.Bold else FontWeight.Normal,
-                                color = if (filterPill == "Movimientos del mes") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (filterPill == "Historial completo") OLED_SURFACE else Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { filterPill = "Historial completo" }
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Historial completo",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (filterPill == "Historial completo") FontWeight.Bold else FontWeight.Normal,
-                                color = if (filterPill == "Historial completo") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(14.dp))
+                    Text("Movimiento", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }
@@ -589,17 +638,17 @@ fun AccountDetailScreen(
         )
     }
 
-    if (selectedPocketForAction != null) {
+    selectedPocketForAction?.let { pocketToAct ->
         PocketActionDialog(
-            pocket = selectedPocketForAction!!,
+            pocket = pocketToAct,
             accountName = acc.name,
             onDismiss = { selectedPocketForAction = null },
             onTransfer = { amount, toPocket ->
-                onTransferPocket(selectedPocketForAction!!, amount, toPocket)
                 selectedPocketForAction = null
+                onTransferPocket(pocketToAct, amount, toPocket)
             },
             onEdit = {
-                selectedPocketForEdit = selectedPocketForAction
+                selectedPocketForEdit = pocketToAct
                 selectedPocketForAction = null
             }
         )
@@ -617,14 +666,288 @@ fun AccountDetailScreen(
         )
     }
 
-    if (selectedCdtForRedeem != null) {
+    selectedCdtForRedeem?.let { cdtToRedeem ->
         RedeemCdtDialog(
-            cdt = selectedCdtForRedeem!!,
+            cdt = cdtToRedeem,
             onDismiss = { selectedCdtForRedeem = null },
             onConfirmRedeem = { finalAmt ->
-                onRedeemCdt(selectedCdtForRedeem!!, finalAmt)
                 selectedCdtForRedeem = null
+                onRedeemCdt(cdtToRedeem, finalAmt)
             }
         )
+    }
+
+    if (selectedTxForEdit != null) {
+        val allAccountsList by Backend.accounts.collectAsState()
+        val activeAccountNames = remember(allAccountsList) {
+            allAccountsList.map { it.name }
+        }
+
+        TransactionFormDialog(
+            transactionToEdit = selectedTxForEdit,
+            activeAccounts = activeAccountNames,
+            principalAccount = acc.name,
+            lockedAccountName = if (isCredit) acc.name else null,
+            onDismiss = { selectedTxForEdit = null },
+            onSave = { tx ->
+                selectedTxForEdit = null
+                scope.launch {
+                    try {
+                        Backend.updateTransaction(tx)
+                    } catch (e: Exception) {
+                        println("Error updating transaction: ${e.message}")
+                    }
+                }
+                onEditTx(tx)
+            },
+            onDelete = { txToDelete ->
+                selectedTxForEdit = null
+                scope.launch {
+                    txToDelete.id?.let { Backend.deleteTransaction(it) }
+                }
+            }
+        )
+    }
+
+    if (showAddTxDialog) {
+        val allAccountsList by Backend.accounts.collectAsState()
+        val activeAccountNames = remember(allAccountsList) {
+            allAccountsList.map { it.name }
+        }
+
+        TransactionFormDialog(
+            transactionToEdit = null,
+            activeAccounts = activeAccountNames,
+            principalAccount = acc.name,
+            lockedAccountName = acc.name,
+            onDismiss = { showAddTxDialog = false },
+            onSave = { tx ->
+                showAddTxDialog = false
+                scope.launch {
+                    try {
+                        Backend.addTransaction(tx)
+                    } catch (e: Exception) {
+                        println("Error adding transaction: ${e.message}")
+                    }
+                }
+            }
+        )
+    }
+
+    if (showAbonoDialog) {
+        val allAccountsList by Backend.accounts.collectAsState()
+        val debitAccountNames = remember(allAccountsList) {
+            val debitList = allAccountsList.filter { !it.isCredit }.map { it.name }
+            if (debitList.isEmpty()) listOf("Lulo", "Nequi", "Efectivo") else debitList
+        }
+
+        CreditCardAbonoDialog(
+            creditAccountName = acc.name,
+            usedCredit = accountState.usedCredit,
+            debitAccounts = debitAccountNames,
+            onDismiss = { showAbonoDialog = false },
+            onSaveAbono = { fromAccount, amount, date ->
+                showAbonoDialog = false
+                val abonoTx = Transaction(
+                    description = "Abono a ${acc.name}",
+                    amount = amount,
+                    category = "Pago Tarjeta",
+                    type = "TRANSFER",
+                    account = fromAccount,
+                    destinationAccount = acc.name,
+                    date = date
+                )
+                scope.launch {
+                    try {
+                        Backend.addTransaction(abonoTx)
+                    } catch (e: Exception) {
+                        println("Error saving abono: ${e.message}")
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun CreditCardAbonoDialog(
+    creditAccountName: String,
+    usedCredit: Double,
+    debitAccounts: List<String>,
+    onDismiss: () -> Unit,
+    onSaveAbono: (fromAccount: String, amount: Double, date: String) -> Unit
+) {
+    var selectedDebitAccount by remember { mutableStateOf(debitAccounts.firstOrNull() ?: "Lulo") }
+    var amountText by remember { mutableStateOf("") }
+    var dateText by remember { mutableStateOf(todayDateString()) }
+
+    AlertDialog(
+        containerColor = OLED_SURFACE,
+        titleContentColor = OLED_TEXT_PRIMARY,
+        textContentColor = OLED_TEXT_PRIMARY,
+        onDismissRequest = onDismiss,
+        title = { Text("Abono a $creditAccountName") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DropdownSelector(
+                    label = "Cuenta origen (Débito):",
+                    selectedValue = selectedDebitAccount,
+                    options = debitAccounts,
+                    onSelect = { selectedDebitAccount = it }
+                )
+
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Monto del abono ($)", color = OLED_TEXT_MUTED) },
+                    visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (usedCredit > 0) {
+                    TextButton(
+                        onClick = { amountText = (if (usedCredit % 1.0 == 0.0) usedCredit.toLong().toString() else usedCredit.toString()) },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text(
+                            text = "Pagar total usado (${usedCredit.formatCop()})",
+                            fontSize = 12.sp,
+                            color = OLED_GREEN,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = dateText,
+                    onValueChange = { dateText = formatDateAutoDashes(it, dateText) },
+                    label = { Text("Fecha (AAAA-MM-DD)", color = OLED_TEXT_MUTED) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val amt = parseAmount(amountText)
+                    if (amt > 0 && selectedDebitAccount.isNotBlank()) {
+                        onSaveAbono(selectedDebitAccount, amt, dateText.ifBlank { todayDateString() })
+                    }
+                },
+                enabled = amountText.isNotBlank() && parseAmount(amountText) > 0,
+                colors = ButtonDefaults.buttonColors(containerColor = OLED_GREEN, contentColor = Color.White)
+            ) {
+                Text("Confirmar Abono", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar", color = OLED_TEXT_MUTED) }
+        }
+    )
+}
+
+@Composable
+fun CreditCardAbonoSidePanelForm(
+    creditAccountName: String,
+    usedCredit: Double,
+    debitAccounts: List<String>,
+    onCancel: () -> Unit,
+    onSaveAbono: (fromAccount: String, amount: Double, date: String) -> Unit
+) {
+    var selectedDebitAccount by remember { mutableStateOf(debitAccounts.firstOrNull() ?: "Lulo") }
+    var amountText by remember { mutableStateOf("") }
+    var dateText by remember { mutableStateOf(todayDateString()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Abono a $creditAccountName",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = OLED_TEXT_PRIMARY
+                )
+                TextButton(onClick = onCancel, contentPadding = PaddingValues(0.dp)) {
+                    Text("Cancelar", fontSize = 11.sp, color = OLED_TEXT_MUTED)
+                }
+            }
+
+            DropdownSelector(
+                label = "Cuenta origen (Débito):",
+                selectedValue = selectedDebitAccount,
+                options = if (debitAccounts.isNotEmpty()) debitAccounts else listOf("Lulo", "Nequi", "Efectivo"),
+                onSelect = { selectedDebitAccount = it }
+            )
+
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Monto del abono ($)", color = OLED_TEXT_MUTED) },
+                visualTransformation = remember { ColombianCurrencyVisualTransformation() },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (usedCredit > 0) {
+                TextButton(
+                    onClick = { amountText = (if (usedCredit % 1.0 == 0.0) usedCredit.toLong().toString() else usedCredit.toString()) },
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(
+                        text = "Pagar total usado (${usedCredit.formatCop()})",
+                        fontSize = 12.sp,
+                        color = OLED_GREEN,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = dateText,
+                onValueChange = { dateText = formatDateAutoDashes(it, dateText) },
+                label = { Text("Fecha (AAAA-MM-DD)", color = OLED_TEXT_MUTED) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Button(
+            onClick = {
+                val amt = parseAmount(amountText)
+                if (amt > 0 && selectedDebitAccount.isNotBlank()) {
+                    onSaveAbono(selectedDebitAccount, amt, dateText.ifBlank { todayDateString() })
+                }
+            },
+            enabled = amountText.isNotBlank() && parseAmount(amountText) > 0,
+            colors = ButtonDefaults.buttonColors(containerColor = OLED_GREEN, contentColor = Color.White),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Confirmar Abono", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
     }
 }

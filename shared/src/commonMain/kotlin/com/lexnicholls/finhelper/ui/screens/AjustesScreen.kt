@@ -1,8 +1,9 @@
 package com.lexnicholls.finhelper.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -12,11 +13,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lexnicholls.finhelper.AccountItem
+import com.lexnicholls.finhelper.AppPreferences
 import com.lexnicholls.finhelper.Backend
+import com.lexnicholls.finhelper.CategoryItem
 import com.lexnicholls.finhelper.CheckIcon
 import com.lexnicholls.finhelper.CdtItem
 import com.lexnicholls.finhelper.DownloadIcon
@@ -28,24 +30,36 @@ import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.TrashIcon
 import com.lexnicholls.finhelper.WarningIcon
 import com.lexnicholls.finhelper.domain.AccountDetailState
+<<<<<<< Updated upstream
+=======
+import com.lexnicholls.finhelper.domain.getAccountItemForName
 import com.lexnicholls.finhelper.domain.isCredit
+>>>>>>> Stashed changes
 import com.lexnicholls.finhelper.exportAndUploadToDrive
 import com.lexnicholls.finhelper.generateMonthlyExcel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.lexnicholls.finhelper.getPreference
-import com.lexnicholls.finhelper.savePreference
 import com.lexnicholls.finhelper.isDesktopPlatform
 import com.lexnicholls.finhelper.isNotificationListenerEnabled
 import com.lexnicholls.finhelper.openNotificationListenerSettings
 import com.lexnicholls.finhelper.rememberDriveConsentLauncher
-import com.lexnicholls.finhelper.ui.components.DriveFolderPickerDialog
+import com.lexnicholls.finhelper.savePreference
+import com.lexnicholls.finhelper.theme.*
+import com.lexnicholls.finhelper.ui.components.*
+import com.lexnicholls.finhelper.util.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+<<<<<<< Updated upstream
+import com.lexnicholls.finhelper.isDesktopPlatform
+=======
+>>>>>>> Stashed changes
+import com.lexnicholls.finhelper.isNotificationListenerEnabled
+import com.lexnicholls.finhelper.openNotificationListenerSettings
+import com.lexnicholls.finhelper.rememberDriveConsentLauncher
 import com.lexnicholls.finhelper.domain.getAccountItemForName
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.ui.components.*
 import com.lexnicholls.finhelper.util.*
-import kotlinx.coroutines.launch
 
 @Composable
 fun AjustesSectionDesktop(
@@ -60,6 +74,12 @@ fun AjustesSectionDesktop(
     accountStates: List<AccountDetailState> = emptyList(),
     allCdts: List<CdtItem> = emptyList(),
     allTransactions: List<Transaction> = monthTransactions,
+    includeCreditInAvailableBalance: Boolean = AppPreferences.getIncludeCreditInAvailableBalance(),
+    onToggleIncludeCreditInAvailableBalance: (Boolean) -> Unit = { AppPreferences.setIncludeCreditInAvailableBalance(it) },
+    categoriesList: List<CategoryItem> = emptyList(),
+    onAddCategory: (name: String, type: String) -> Unit = { _, _ -> },
+    onUpdateCategory: (id: Long, newName: String, type: String) -> Unit = { _, _, _ -> },
+    onDeleteCategory: (id: Long) -> Unit = {},
     onUpdateDisplayName: (String) -> Unit,
     onAddAccount: (name: String, type: String, creditLimit: Double, initialBalance: Double, balanceStartDate: String) -> Unit,
     onUpdateAccount: (AccountItem) -> Unit,
@@ -71,13 +91,12 @@ fun AjustesSectionDesktop(
     var showAddAccountDialog by remember { mutableStateOf(false) }
     var accountToEditState by remember { mutableStateOf<AccountItem?>(null) }
 
+    var showAddCategoryDialog by remember { mutableStateOf(false) }
+    var categoryToEditState by remember { mutableStateOf<CategoryItem?>(null) }
+
     var isExporting by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var pendingExportLambda by remember { mutableStateOf<(() -> Unit)?>(null) }
-
-    var driveFolderId by remember { mutableStateOf(getPreference("drive_folder_id", "")) }
-    var driveFolderName by remember { mutableStateOf(getPreference("drive_folder_name", "").ifBlank { "Mi unidad (Raíz)" }) }
-    var showFolderPickerDialog by remember { mutableStateOf(false) }
 
     val handleConsentLaunch = rememberDriveConsentLauncher {
         pendingExportLambda?.invoke()
@@ -103,7 +122,7 @@ fun AjustesSectionDesktop(
                         currentYear = selectedYear,
                         currentMonth = selectedMonth
                     )
-                    exportAndUploadToDrive(fileName, bytes, selectedYear.toString(), driveFolderId, driveFolderName)
+                    exportAndUploadToDrive(fileName, bytes, selectedYear.toString())
                 }
                 result.fold(
                     onSuccess = { msg -> exportMessage = msg },
@@ -182,7 +201,58 @@ fun AjustesSectionDesktop(
                         colors = ButtonDefaults.buttonColors(containerColor = OLED_GREEN, contentColor = Color.White),
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("Guardar Nombre", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text("Guardar Nombre", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Preferencias de Cálculo
+            OledCard {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Preferencias de Cálculo",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = OLED_TEXT_PRIMARY
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Incluir cupo de tarjeta de crédito en el disponible",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = OLED_TEXT_PRIMARY
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (includeCreditInAvailableBalance) {
+                                    "El saldo disponible suma también el cupo disponible de tus tarjetas de crédito."
+                                } else {
+                                    "El saldo disponible muestra solo tu dinero real (cuentas débito y efectivo)."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OLED_TEXT_MUTED
+                            )
+                        }
+
+                        Switch(
+                            checked = includeCreditInAvailableBalance,
+                            onCheckedChange = { onToggleIncludeCreditInAvailableBalance(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = OLED_GREEN,
+                                uncheckedThumbColor = OLED_TEXT_MUTED,
+                                uncheckedTrackColor = OLED_SURFACE
+                            )
+                        )
                     }
                 }
             }
@@ -206,36 +276,6 @@ fun AjustesSectionDesktop(
                         color = OLED_TEXT_MUTED
                     )
 
-                    // Carpeta destino en Google Drive
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Carpeta destino en Drive:",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OLED_TEXT_MUTED
-                            )
-                            Text(
-                                text = driveFolderName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = OLED_GREEN,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        TextButton(
-                            onClick = { showFolderPickerDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text("Cambiar carpeta", fontSize = 11.sp, color = OLED_AMBER, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        }
-                    }
-
                     Button(
                         onClick = { performExport() },
                         enabled = !isExporting,
@@ -254,10 +294,10 @@ fun AjustesSectionDesktop(
                                     color = OLED_GREEN,
                                     strokeWidth = 2.dp
                                 )
-                                Text("Generando y guardando...", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                Text("Generando y guardando...", fontWeight = FontWeight.Bold)
                             } else {
                                 Icon(DownloadIcon, contentDescription = null, tint = OLED_GREEN, modifier = Modifier.size(18.dp))
-                                Text("Exportar mes actual a Google Drive", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                Text("Exportar mes actual a Google Drive", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -316,162 +356,210 @@ fun AjustesSectionDesktop(
                     activeAccounts.forEach { accName ->
                         val accItem = getAccountItemForName(accName, accountItems, userEmail)
                         val isPrincipal = accName.equals(principalAccount, ignoreCase = true)
-                        val isCredit = accItem.isCredit
+                        val isCredit = accItem.type == "CREDIT"
 
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = OLED_SURFACE,
-                            border = BorderStroke(1.dp, OLED_BORDER)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, OLED_BORDER, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                // 1. Fila Superior
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Text(
+                                    text = accName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OLED_TEXT_PRIMARY
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = if (isCredit) OLED_AMBER.copy(alpha = 0.15f) else OLED_GREEN.copy(alpha = 0.15f)
                                 ) {
-                                    // Columna izquierda con Nombre y Badges
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    Text(
+                                        text = if (isCredit) "Crédito (${accItem.creditLimit.formatCop()})" else "Débito",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isCredit) OLED_AMBER else OLED_GREEN,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (accItem.initialBalance != 0.0 || accItem.balanceStartDate.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = OLED_SURFACE
                                     ) {
+                                        val detailsText = buildString {
+                                            if (accItem.initialBalance != 0.0) append("Ini: ${accItem.initialBalance.formatCop()}")
+                                            if (accItem.balanceStartDate.isNotBlank()) {
+                                                if (isNotEmpty()) append(" • ")
+                                                append("Desde: ${accItem.balanceStartDate}")
+                                            }
+                                        }
                                         Text(
-                                            text = accName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = OLED_TEXT_PRIMARY,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            text = detailsText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = OLED_TEXT_MUTED,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
-
+                                    }
+                                }
+                                if (isPrincipal) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = OLED_GREEN.copy(alpha = 0.15f)
+                                    ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = if (isCredit) OLED_AMBER.copy(alpha = 0.15f) else OLED_GREEN.copy(alpha = 0.15f)
-                                            ) {
-                                                Text(
-                                                    text = if (isCredit) "Crédito (${accItem.creditLimit.formatCop()})" else "Débito",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isCredit) OLED_AMBER else OLED_GREEN,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-
-                                            if (accItem.initialBalance != 0.0 || accItem.balanceStartDate.isNotBlank()) {
-                                                val detailsText = buildString {
-                                                    if (accItem.initialBalance != 0.0) append("Ini: ${accItem.initialBalance.formatCop()}")
-                                                    if (accItem.balanceStartDate.isNotBlank()) {
-                                                        if (isNotEmpty()) append(" • ")
-                                                        append("Desde: ${accItem.balanceStartDate}")
-                                                    }
-                                                }
-                                                Text(
-                                                    text = detailsText,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = OLED_TEXT_MUTED,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-
-                                            if (isPrincipal) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    color = OLED_GREEN.copy(alpha = 0.15f)
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    ) {
-                                                        Icon(StarIcon, contentDescription = null, tint = OLED_GREEN, modifier = Modifier.size(12.dp))
-                                                        Text("Principal", style = MaterialTheme.typography.labelSmall, color = OLED_GREEN, maxLines = 1)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(8.dp))
-
-                                    // Columna derecha con Botones Editar y Eliminar
-                                    Row(
-                                        modifier = Modifier.wrapContentWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        IconButton(
-                                            onClick = { accountToEditState = accItem },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = EditIcon,
-                                                contentDescription = "Editar cuenta",
-                                                tint = OLED_TEXT_MUTED,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-
-                                        if (!isPrincipal && activeAccounts.size > 1) {
-                                            IconButton(
-                                                onClick = { onDeleteAccount(accName) },
-                                                modifier = Modifier.size(28.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = TrashIcon,
-                                                    contentDescription = "Eliminar cuenta",
-                                                    tint = OLED_RED,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
+                                            Icon(StarIcon, contentDescription = null, tint = OLED_GREEN, modifier = Modifier.size(12.dp))
+                                            Text("Principal", style = MaterialTheme.typography.labelSmall, color = OLED_GREEN)
                                         }
                                     }
                                 }
+                            }
 
-                                // 2. Fila Inferior ("Hacer principal" si aplica)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(
+                                    onClick = { accountToEditState = accItem },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = EditIcon,
+                                        contentDescription = "Editar cuenta",
+                                        tint = OLED_TEXT_MUTED,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
                                 if (!isPrincipal) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    TextButton(
+                                        onClick = { onSetPrincipalAccount(accName) },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
-                                        TextButton(
-                                            onClick = { onSetPrincipalAccount(accName) },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(28.dp)
+                                        Text("Hacer principal", fontSize = 11.sp, color = OLED_TEXT_MUTED)
+                                    }
+
+                                    if (activeAccounts.size > 1) {
+                                        IconButton(
+                                            onClick = { onDeleteAccount(accName) },
+                                            modifier = Modifier.size(28.dp)
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(StarIcon, contentDescription = null, tint = OLED_TEXT_MUTED, modifier = Modifier.size(12.dp))
-                                                Text(
-                                                    text = "Hacer principal",
-                                                    fontSize = 11.sp,
-                                                    color = OLED_TEXT_MUTED,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = TrashIcon,
+                                                contentDescription = "Eliminar cuenta",
+                                                tint = OLED_RED,
+                                                modifier = Modifier.size(16.dp)
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
 
+            // Gestión de Categorías
+            OledCard {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Gestionar Categorías",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = OLED_TEXT_PRIMARY
+                            )
+                            Text(
+                                text = "Añade, edita o elimina tus categorías de gastos e ingresos.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OLED_TEXT_MUTED
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                categoryToEditState = null
+                                showAddCategoryDialog = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = OLED_GREEN, contentColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(PlusIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Text("Añadir", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    val expenseCategoryNames = remember(categoriesList) {
+                        getCategoriesForType("EXPENSE", categoriesList)
+                    }
+                    val incomeCategoryNames = remember(categoriesList) {
+                        getCategoriesForType("INCOME", categoriesList)
+                    }
+
+                    Text("Gastos", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = OLED_RED)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(expenseCategoryNames) { catName ->
+                            val catItem = categoriesList.firstOrNull { it.name.equals(catName, ignoreCase = true) && it.type.equals("EXPENSE", ignoreCase = true) }
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    categoryToEditState = catItem ?: CategoryItem(name = catName, type = "EXPENSE")
+                                },
+                                label = { Text(catName, fontSize = 11.sp) },
+                                trailingIcon = {
+                                    Icon(EditIcon, contentDescription = "Editar", tint = OLED_TEXT_MUTED, modifier = Modifier.size(12.dp))
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = OLED_SURFACE,
+                                    labelColor = OLED_TEXT_PRIMARY
+                                ),
+                                border = BorderStroke(1.dp, OLED_BORDER)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text("Ingresos", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = OLED_GREEN)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(incomeCategoryNames) { catName ->
+                            val catItem = categoriesList.firstOrNull { it.name.equals(catName, ignoreCase = true) && it.type.equals("INCOME", ignoreCase = true) }
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    categoryToEditState = catItem ?: CategoryItem(name = catName, type = "INCOME")
+                                },
+                                label = { Text(catName, fontSize = 11.sp) },
+                                trailingIcon = {
+                                    Icon(EditIcon, contentDescription = "Editar", tint = OLED_TEXT_MUTED, modifier = Modifier.size(12.dp))
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = OLED_SURFACE,
+                                    labelColor = OLED_TEXT_PRIMARY
+                                ),
+                                border = BorderStroke(1.dp, OLED_BORDER)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -544,7 +632,7 @@ fun AjustesSectionDesktop(
                         onClick = { scope.launch { Backend.signOut() } },
                         colors = ButtonDefaults.buttonColors(containerColor = OLED_RED, contentColor = OLED_TEXT_PRIMARY)
                     ) {
-                        Text("Cerrar Sesión", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text("Cerrar Sesión", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -555,7 +643,7 @@ fun AjustesSectionDesktop(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "FinHelper v1.1.0",
+                        text = "FinHelper v${AppBuildInfo.VERSION_NAME}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = OLED_TEXT_PRIMARY
@@ -577,22 +665,47 @@ fun AjustesSectionDesktop(
                 showAddAccountDialog = false
                 accountToEditState = null
             },
-            onSave = { name, type, creditLimit, initialBalance, balanceStartDate ->
+            onSave = { acc ->
                 if (accountToEditState != null) {
-                    onUpdateAccount(
-                        accountToEditState!!.copy(
-                            name = name,
-                            type = type,
-                            creditLimit = creditLimit,
-                            initialBalance = initialBalance,
-                            balanceStartDate = balanceStartDate
-                        )
-                    )
+                    onUpdateAccount(acc)
                 } else {
-                    onAddAccount(name, type, creditLimit, initialBalance, balanceStartDate)
+                    onAddAccount(
+                        acc.name,
+                        acc.type,
+                        acc.creditLimit,
+                        acc.initialBalance,
+                        acc.balanceStartDate
+                    )
                 }
                 showAddAccountDialog = false
                 accountToEditState = null
+            }
+        )
+    }
+<<<<<<< Updated upstream
+=======
+
+    if (showAddCategoryDialog || categoryToEditState != null) {
+        CategoryFormDialog(
+            categoryToEdit = categoryToEditState,
+            onDismiss = {
+                showAddCategoryDialog = false
+                categoryToEditState = null
+            },
+            onSave = { newName, type ->
+                val editing = categoryToEditState
+                if (editing != null && editing.id != null) {
+                    onUpdateCategory(editing.id, newName, type)
+                } else {
+                    onAddCategory(newName, type)
+                }
+                showAddCategoryDialog = false
+                categoryToEditState = null
+            },
+            onDelete = { catId ->
+                onDeleteCategory(catId)
+                showAddCategoryDialog = false
+                categoryToEditState = null
             }
         )
     }
@@ -618,6 +731,7 @@ fun AjustesSectionDesktop(
             }
         )
     }
+>>>>>>> Stashed changes
 }
 
 @Composable
@@ -633,6 +747,12 @@ fun AjustesSection(
     accountStates: List<AccountDetailState> = emptyList(),
     allCdts: List<CdtItem> = emptyList(),
     allTransactions: List<Transaction> = monthTransactions,
+    includeCreditInAvailableBalance: Boolean = AppPreferences.getIncludeCreditInAvailableBalance(),
+    onToggleIncludeCreditInAvailableBalance: (Boolean) -> Unit = { AppPreferences.setIncludeCreditInAvailableBalance(it) },
+    categoriesList: List<CategoryItem> = emptyList(),
+    onAddCategory: (name: String, type: String) -> Unit = { _, _ -> },
+    onUpdateCategory: (id: Long, newName: String, type: String) -> Unit = { _, _, _ -> },
+    onDeleteCategory: (id: Long) -> Unit = {},
     onUpdateDisplayName: (String) -> Unit,
     onAddAccount: (name: String, type: String, creditLimit: Double, initialBalance: Double, balanceStartDate: String) -> Unit,
     onUpdateAccount: (AccountItem) -> Unit,
@@ -651,6 +771,12 @@ fun AjustesSection(
         accountStates = accountStates,
         allCdts = allCdts,
         allTransactions = allTransactions,
+        includeCreditInAvailableBalance = includeCreditInAvailableBalance,
+        onToggleIncludeCreditInAvailableBalance = onToggleIncludeCreditInAvailableBalance,
+        categoriesList = categoriesList,
+        onAddCategory = onAddCategory,
+        onUpdateCategory = onUpdateCategory,
+        onDeleteCategory = onDeleteCategory,
         onUpdateDisplayName = onUpdateDisplayName,
         onAddAccount = onAddAccount,
         onUpdateAccount = onUpdateAccount,

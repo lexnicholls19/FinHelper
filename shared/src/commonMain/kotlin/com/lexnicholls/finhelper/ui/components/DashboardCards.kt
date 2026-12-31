@@ -313,7 +313,8 @@ fun Evolution6MonthsCard(allTransactions: List<Transaction>, currentYear: Int, c
 fun RecentTransactionsCard(
     monthTransactions: List<Transaction>,
     customDisplayName: String,
-    onNavigateToFinanzas: () -> Unit
+    onNavigateToFinanzas: () -> Unit,
+    onEditTx: ((Transaction) -> Unit)? = null
 ) {
     val recentTxs = remember(monthTransactions) {
         monthTransactions
@@ -338,7 +339,12 @@ fun RecentTransactionsCard(
                 Text("Sin movimientos este mes", style = MaterialTheme.typography.bodySmall, color = OLED_TEXT_MUTED)
             } else {
                 recentTxs.forEach { tx ->
-                    TransactionItemCard(transaction = tx, customDisplayName = customDisplayName, onEdit = {}, onDelete = {})
+                    TransactionItemCard(
+                        transaction = tx,
+                        customDisplayName = customDisplayName,
+                        onEdit = { onEditTx?.invoke(tx) },
+                        onDelete = {}
+                    )
                 }
             }
         }

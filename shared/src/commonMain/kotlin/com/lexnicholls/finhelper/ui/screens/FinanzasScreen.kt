@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -26,12 +27,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lexnicholls.finhelper.AccountItem
 import com.lexnicholls.finhelper.Backend
-import com.lexnicholls.finhelper.PersonalDebt
 import com.lexnicholls.finhelper.PlusIcon
 import com.lexnicholls.finhelper.SearchIcon
 import com.lexnicholls.finhelper.ScheduledPayment
 import com.lexnicholls.finhelper.Transaction
+import com.lexnicholls.finhelper.domain.AccountDetailState
+import com.lexnicholls.finhelper.domain.ObligationSourceType
 import com.lexnicholls.finhelper.todayDateString
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.ui.components.*
@@ -46,6 +49,7 @@ fun FinanzasSectionDesktop(
     allTransactions: List<Transaction>,
     monthTransactions: List<Transaction>,
     scheduledPayments: List<ScheduledPayment>,
+    accountDetailStates: List<AccountDetailState> = emptyList(),
     selectedYear: Int,
     selectedMonth: Int,
     selectedTxForEdit: Transaction?,
@@ -59,15 +63,21 @@ fun FinanzasSectionDesktop(
     onNextMonth: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var subTab by remember { mutableStateOf("Movimientos") }
+    var subTab by rememberSaveable { mutableStateOf("Movimientos") }
     var searchQuery by remember { mutableStateOf("") }
     var personFilter by remember { mutableStateOf("Todos") }
 
+<<<<<<< Updated upstream
+=======
     val personalDebts by Backend.personalDebts.collectAsState()
-    var showAddDebtDialog by remember { mutableStateOf(false) }
+    var showAddDebtDialog by rememberSaveable { mutableStateOf(false) }
+    var selectedDebtToEdit by remember { mutableStateOf<PersonalDebt?>(null) }
+    var selectedAccountToEdit by remember { mutableStateOf<AccountItem?>(null) }
     var selectedDebtForPay by remember { mutableStateOf<PersonalDebt?>(null) }
 
+>>>>>>> Stashed changes
     val currentUserEmail = Backend.currentUserEmail()
+    val currentUserEmailStr = currentUserEmail ?: ""
     val filteredTransactions = remember(monthTransactions, personFilter, searchQuery, customDisplayName, currentUserEmail) {
         monthTransactions
             .filter { tx ->
@@ -86,15 +96,10 @@ fun FinanzasSectionDesktop(
             .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id ?: Long.MAX_VALUE })
     }
 
-    Row(
+    Column(
         modifier = Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Left Column (65%): Structured Table / List
-        Column(
-            modifier = Modifier.weight(0.65f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
             // Fila 1: Subtab Segmented Control
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -128,6 +133,40 @@ fun FinanzasSectionDesktop(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                         )
                     }
+<<<<<<< Updated upstream
+                }
+            }
+
+            // Fila 2: MonthSelectorRow centrado
+            MonthSelectorRow(
+                year = selectedYear,
+                month = selectedMonth,
+                onPrevMonth = onPrevMonth,
+                onNextMonth = onNextMonth
+            )
+
+            if (subTab == "Movimientos") {
+                // Fila 3: Search bar (Ctrl + F) con SearchIcon como leadingIcon
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Buscar... (Ctrl + F)", color = OLED_TEXT_MUTED, fontSize = 12.sp) },
+                    leadingIcon = {
+                        Icon(SearchIcon, contentDescription = "Buscar", tint = OLED_TEXT_MUTED, modifier = Modifier.size(16.dp))
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = OLED_SURFACE,
+                        unfocusedContainerColor = OLED_SURFACE,
+                        focusedBorderColor = OLED_BORDER,
+                        unfocusedBorderColor = OLED_BORDER,
+                        focusedTextColor = OLED_TEXT_PRIMARY,
+                        unfocusedTextColor = OLED_TEXT_PRIMARY
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocusRequester)
+=======
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = if (subTab == "Deudas Naturales") OLED_SURFACE else Color.Transparent,
@@ -141,137 +180,140 @@ fun FinanzasSectionDesktop(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                         )
                     }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (subTab == "Plan") OLED_SURFACE else Color.Transparent,
+                        modifier = Modifier.clickable { subTab = "Plan" }
+                    ) {
+                        Text(
+                            text = "Plan de Pagos",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (subTab == "Plan") FontWeight.Bold else FontWeight.Normal,
+                            color = if (subTab == "Plan") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
-            // Fila 2: MonthSelectorRow centrado (Oculto en Deudas Naturales)
-            if (subTab != "Deudas Naturales") {
+            // Fila 2: MonthSelectorRow centrado (Oculto en Deudas Naturales y Plan)
+            if (subTab != "Deudas Naturales" && subTab != "Plan") {
                 MonthSelectorRow(
                     year = selectedYear,
                     month = selectedMonth,
                     onPrevMonth = onPrevMonth,
                     onNextMonth = onNextMonth
+>>>>>>> Stashed changes
                 )
-            }
 
-            when (subTab) {
-                "Movimientos" -> {
-                    // Search bar
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Buscar... (Ctrl + F)", color = OLED_TEXT_MUTED, fontSize = 12.sp) },
-                        leadingIcon = {
-                            Icon(SearchIcon, contentDescription = "Buscar", tint = OLED_TEXT_MUTED, modifier = Modifier.size(16.dp))
-                        },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = OLED_SURFACE,
-                            unfocusedContainerColor = OLED_SURFACE,
-                            focusedBorderColor = OLED_BORDER,
-                            unfocusedBorderColor = OLED_BORDER,
-                            focusedTextColor = OLED_TEXT_PRIMARY,
-                            unfocusedTextColor = OLED_TEXT_PRIMARY
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(searchFocusRequester)
-                    )
+                PersonFilterRow(
+                    selected = personFilter,
+                    customDisplayName = customDisplayName,
+                    onSelect = { personFilter = it }
+                )
 
-                    PersonFilterRow(
-                        selected = personFilter,
-                        customDisplayName = customDisplayName,
-                        onSelect = { personFilter = it }
-                    )
+                // Structured Table View
+                OledCard(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Table Header Row
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(OLED_NAV_BG)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Fecha", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.14f))
+                            Text("Descripción", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.24f))
+                            Text("Cuenta", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.16f))
+                            Text("Categoría", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.16f))
+                            Text("Usuario", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.14f))
+                            Text("Monto", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.16f))
+                        }
+                        HorizontalDivider(color = OLED_BORDER)
 
-                    OledCard(modifier = Modifier.weight(1f)) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(OLED_NAV_BG)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Fecha", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.14f))
-                                Text("Descripción", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.24f))
-                                Text("Cuenta", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.16f))
-                                Text("Categoría", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.16f))
-                                Text("Usuario", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.14f))
-                                Text("Monto", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.16f))
+                        if (filteredTransactions.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("No hay movimientos registrados", color = OLED_TEXT_MUTED)
                             }
-                            HorizontalDivider(color = OLED_BORDER)
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(filteredTransactions, key = { it.id ?: 0L }) { tx ->
+                                    val isSelected = selectedTxForEdit?.id == tx.id
+                                    val interactionSource = remember { MutableInteractionSource() }
+                                    val isHovered by interactionSource.collectIsHoveredAsState()
 
-                            if (filteredTransactions.isEmpty()) {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No hay movimientos registrados", color = OLED_TEXT_MUTED)
-                                }
-                            } else {
-                                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                    items(filteredTransactions, key = { it.id ?: 0L }) { tx ->
-                                        val isSelected = selectedTxForEdit?.id == tx.id
-                                        val interactionSource = remember { MutableInteractionSource() }
-                                        val isHovered by interactionSource.collectIsHoveredAsState()
-
-                                        val bg = when {
-                                            isSelected -> Color(0xFF222228)
-                                            isHovered -> Color(0xFF1C1C22)
-                                            else -> Color.Transparent
-                                        }
-                                        val person = getPersonName(tx.createdBy, currentUserEmail, customDisplayName)
-
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(bg)
-                                                .border(1.dp, if (isSelected) OLED_GREEN else Color.Transparent)
-                                                .hoverable(interactionSource)
-                                                .clickable { onSelectTxForEdit(tx) }
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(tx.date, fontSize = 12.sp, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.14f))
-                                            Text(
-                                                tx.description.ifBlank { tx.category },
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = OLED_TEXT_PRIMARY,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(0.24f)
-                                            )
-                                            Text(tx.account, fontSize = 12.sp, color = OLED_TEXT_PRIMARY, modifier = Modifier.weight(0.16f))
-                                            Text(tx.category, fontSize = 12.sp, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.16f))
-                                            Text(
-                                                person,
-                                                fontSize = 12.sp,
-                                                color = OLED_TEXT_MUTED,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(0.14f)
-                                            )
-
-                                            val amtColor = when (tx.type) {
-                                                "INCOME" -> OLED_GREEN
-                                                "TRANSFER" -> OLED_BLUE
-                                                else -> OLED_RED
-                                            }
-                                            val prefix = if (tx.type == "INCOME") "+" else if (tx.type == "EXPENSE") "-" else ""
-                                            Text(
-                                                "$prefix${tx.amount.formatCop()}",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = amtColor,
-                                                modifier = Modifier.weight(0.16f)
-                                            )
-                                        }
-                                        HorizontalDivider(color = OLED_BORDER.copy(alpha = 0.5f))
+                                    val bg = when {
+                                        isSelected -> Color(0xFF222228)
+                                        isHovered -> Color(0xFF1C1C22)
+                                        else -> Color.Transparent
                                     }
+                                    val person = getPersonName(tx.createdBy, currentUserEmail, customDisplayName)
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(bg)
+                                            .border(1.dp, if (isSelected) OLED_GREEN else Color.Transparent)
+                                            .hoverable(interactionSource)
+                                            .clickable { onSelectTxForEdit(tx) }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(tx.date, fontSize = 12.sp, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.14f))
+                                        Text(
+                                            tx.description.ifBlank { tx.category },
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = OLED_TEXT_PRIMARY,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(0.24f)
+                                        )
+                                        Text(tx.account, fontSize = 12.sp, color = OLED_TEXT_PRIMARY, modifier = Modifier.weight(0.16f))
+                                        Text(tx.category, fontSize = 12.sp, color = OLED_TEXT_MUTED, modifier = Modifier.weight(0.16f))
+                                        Text(
+                                            person,
+                                            fontSize = 12.sp,
+                                            color = OLED_TEXT_MUTED,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(0.14f)
+                                        )
+
+                                        val amtColor = when (tx.type) {
+                                            "INCOME" -> OLED_GREEN
+                                            "TRANSFER" -> OLED_BLUE
+                                            else -> OLED_RED
+                                        }
+                                        val prefix = if (tx.type == "INCOME") "+" else if (tx.type == "EXPENSE") "-" else ""
+                                        Text(
+                                            "$prefix${tx.amount.formatCop()}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = amtColor,
+                                            modifier = Modifier.weight(0.16f)
+                                        )
+                                    }
+                                    HorizontalDivider(color = OLED_BORDER.copy(alpha = 0.5f))
                                 }
                             }
                         }
                     }
                 }
+<<<<<<< Updated upstream
+            } else {
+                ProgramadosView(
+                    scheduledPayments = scheduledPayments,
+                    selectedYear = selectedYear,
+                    selectedMonth = selectedMonth,
+                    onMarkAsPaid = { payment -> scope.launch { Backend.markScheduledPaymentAsPaid(payment) } },
+                    onEdit = onEditScheduledPayment,
+                    onDelete = onDeleteScheduledPayment,
+                    onNewScheduledPaymentClick = onNewScheduledPaymentClick,
+                    modifier = Modifier.weight(1f)
+                )
+=======
                 "Programados" -> {
                     ProgramadosView(
                         scheduledPayments = scheduledPayments,
@@ -290,59 +332,117 @@ fun FinanzasSectionDesktop(
                         onAddDebtClick = { showAddDebtDialog = true },
                         onPayDebtClick = { debt -> selectedDebtForPay = debt },
                         onDeleteDebtClick = { debt -> scope.launch { debt.id?.let { Backend.deletePersonalDebt(it) } } },
+                        onEditDebtClick = { debt -> selectedDebtToEdit = debt },
                         modifier = Modifier.weight(1f)
                     )
                 }
+                "Plan" -> {
+                    DebtPlanScreen(
+                        accountDetailStates = accountDetailStates,
+                        personalDebts = personalDebts,
+                        scheduledPayments = scheduledPayments,
+                        activeAccounts = activeAccounts,
+                        principalAccount = principalAccount,
+                        onPayObligation = { obl, amt, srcAcc ->
+                            scope.launch {
+                                val tx = Transaction(
+                                    description = "Abono a ${obl.name}",
+                                    amount = amt,
+                                    category = obl.debtCategory.displayName,
+                                    type = "EXPENSE",
+                                    account = srcAcc,
+                                    date = todayDateString(),
+                                    createdBy = currentUserEmail
+                                )
+                                Backend.addTransaction(tx)
+
+                                when (obl.sourceType) {
+                                    ObligationSourceType.PERSONAL_DEBT -> {
+                                        val d = personalDebts.firstOrNull { it.id == obl.originalId }
+                                        if (d != null) Backend.payPersonalDebt(d, amt)
+                                    }
+                                    ObligationSourceType.SCHEDULED_PAYMENT -> {
+                                        val s = scheduledPayments.firstOrNull { it.id?.toString() == obl.originalId }
+                                        if (s != null) Backend.markScheduledPaymentAsPaid(s)
+                                    }
+                                    ObligationSourceType.ACCOUNT_CREDIT -> {}
+                                }
+                            }
+                        },
+                        onEditObligation = { obl ->
+                            when (obl.sourceType) {
+                                ObligationSourceType.PERSONAL_DEBT -> {
+                                    val d = personalDebts.firstOrNull { it.id == obl.originalId || it.personName.equals(obl.name.replace("Deuda: ", "").substringBefore(" ("), ignoreCase = true) }
+                                    selectedDebtToEdit = d
+                                }
+                                ObligationSourceType.SCHEDULED_PAYMENT -> {
+                                    val s = scheduledPayments.firstOrNull { it.id?.toString() == obl.originalId || it.title.equals(obl.name, ignoreCase = true) }
+                                    if (s != null) onEditScheduledPayment(s)
+                                }
+                                ObligationSourceType.ACCOUNT_CREDIT -> {
+                                    scope.launch {
+                                        val accs = Backend.getAccounts(currentUserEmail ?: "")
+                                        val acc = accs.firstOrNull { it.id?.toString() == obl.originalId || it.name.equals(obl.name, ignoreCase = true) }
+                                        if (acc != null) selectedAccountToEdit = acc
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+>>>>>>> Stashed changes
             }
         }
 
-        // Right Column (35%): Permanent Side Panel for Creation / Editing
-        OledCard(
-            modifier = Modifier
-                .weight(0.35f)
-                .fillMaxHeight()
-        ) {
-            TransactionSidePanelForm(
-                transactionToEdit = selectedTxForEdit,
-                activeAccounts = activeAccounts,
-                principalAccount = principalAccount,
-                amountFocusRequester = amountFocusRequester,
-                onCancelEdit = { onSelectTxForEdit(null) },
-                onSave = { tx ->
-                    scope.launch {
-                        if (tx.id != null) Backend.updateTransaction(tx)
-                        else Backend.addTransaction(tx)
-                    }
-                    onSelectTxForEdit(null)
+        if (showAddDebtDialog || selectedDebtToEdit != null) {
+            PersonalDebtFormDialog(
+                debtToEdit = selectedDebtToEdit,
+                onDismiss = {
+                    showAddDebtDialog = false
+                    selectedDebtToEdit = null
                 },
-                onDelete = { txToDelete ->
-                    scope.launch { txToDelete.id?.let { Backend.deleteTransaction(it) } }
-                    onSelectTxForEdit(null)
+                onSave = { debt ->
+                    scope.launch {
+                        if (debt.id != null) {
+                            Backend.updatePersonalDebt(debt)
+                        } else {
+                            Backend.addPersonalDebt(debt)
+                        }
+                    }
+                    showAddDebtDialog = false
+                    selectedDebtToEdit = null
                 }
             )
         }
+<<<<<<< Updated upstream
     }
+=======
 
-    if (showAddDebtDialog) {
-        PersonalDebtFormDialog(
-            onDismiss = { showAddDebtDialog = false },
-            onSave = { debt ->
-                scope.launch { Backend.addPersonalDebt(debt) }
-                showAddDebtDialog = false
-            }
-        )
-    }
+        if (selectedAccountToEdit != null) {
+            AccountFormDialog(
+                accountToEdit = selectedAccountToEdit,
+                onDismiss = { selectedAccountToEdit = null },
+                onSave = { acc ->
+                    scope.launch { Backend.updateAccount(acc) }
+                    selectedAccountToEdit = null
+                }
+            )
+        }
 
-    if (selectedDebtForPay != null) {
-        PayPersonalDebtDialog(
-            debt = selectedDebtForPay!!,
-            onDismiss = { selectedDebtForPay = null },
-            onConfirmPay = { amt ->
-                scope.launch { Backend.payPersonalDebt(selectedDebtForPay!!, amt) }
-                selectedDebtForPay = null
-            }
-        )
-    }
+        selectedDebtForPay?.let { debtToPay ->
+            PayPersonalDebtDialog(
+                debt = debtToPay,
+                activeAccounts = activeAccounts,
+                principalAccount = principalAccount,
+                onDismiss = { selectedDebtForPay = null },
+                onConfirmPay = { amt, selectedAcc, createTx ->
+                    selectedDebtForPay = null
+                    scope.launch { Backend.payPersonalDebt(debtToPay, amt, selectedAcc, createTx) }
+                }
+            )
+        }
+>>>>>>> Stashed changes
 }
 
 @Composable
@@ -367,6 +467,11 @@ fun TransactionSidePanelForm(
     var dateText by remember(transactionToEdit) { mutableStateOf(transactionToEdit?.date?.ifBlank { todayDateString() } ?: todayDateString()) }
 
     val categories = getCategoriesForType(type)
+
+    LaunchedEffect(transactionToEdit) {
+        withFrameNanos { }
+        runCatching { amountFocusRequester.requestFocus() }
+    }
 
     Column(
         modifier = Modifier
@@ -533,6 +638,7 @@ fun FinanzasSectionMobile(
     allTransactions: List<Transaction>,
     monthTransactions: List<Transaction>,
     scheduledPayments: List<ScheduledPayment>,
+    accountDetailStates: List<AccountDetailState> = emptyList(),
     selectedYear: Int,
     selectedMonth: Int,
     onNewScheduledPaymentClick: () -> Unit,
@@ -542,18 +648,24 @@ fun FinanzasSectionMobile(
     onNextMonth: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var subTab by remember { mutableStateOf("Movimientos") }
+    var subTab by rememberSaveable { mutableStateOf("Movimientos") }
+    var debtSubTab by rememberSaveable { mutableStateOf("DEBO") }
     var searchQuery by remember { mutableStateOf("") }
     var personFilter by remember { mutableStateOf("Todos") }
     val searchFocusRequester = remember { FocusRequester() }
 
     var selectedTxForEdit by remember { mutableStateOf<Transaction?>(null) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
+<<<<<<< Updated upstream
+=======
     val personalDebts by Backend.personalDebts.collectAsState()
-    var showAddDebtDialog by remember { mutableStateOf(false) }
+    var showAddDebtDialog by rememberSaveable { mutableStateOf(false) }
+    var selectedDebtToEdit by remember { mutableStateOf<PersonalDebt?>(null) }
+    var selectedAccountToEdit by remember { mutableStateOf<AccountItem?>(null) }
     var selectedDebtForPay by remember { mutableStateOf<PersonalDebt?>(null) }
 
+>>>>>>> Stashed changes
     val currentUserEmail = Backend.currentUserEmail()
     val filteredTransactions = remember(monthTransactions, personFilter, searchQuery, customDisplayName, currentUserEmail) {
         monthTransactions
@@ -573,220 +685,393 @@ fun FinanzasSectionMobile(
             .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id ?: Long.MAX_VALUE })
     }
 
+<<<<<<< Updated upstream
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Fila 1: Selector segmentado a la izquierda y Botón Píldora a la derecha
+        // Fila 1: Selector segmentado (Movimientos | Programados) a la izquierda y Botón Píldora (+ Movimiento / + Pago) a la derecha
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
+=======
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+>>>>>>> Stashed changes
         ) {
+            // Fila 1: Selector segmentado a todo el ancho (4 pestañas con distribución equitativa)
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = OLED_BG,
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .border(1.dp, OLED_BORDER, RoundedCornerShape(20.dp))
+<<<<<<< Updated upstream
+                modifier = Modifier.border(1.dp, OLED_BORDER, RoundedCornerShape(20.dp))
             ) {
                 Row(modifier = Modifier.padding(2.dp)) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = if (subTab == "Movimientos") OLED_SURFACE else Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { subTab = "Movimientos" }
+                        modifier = Modifier.clickable { subTab = "Movimientos" }
                     ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Movimientos",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (subTab == "Movimientos") FontWeight.Bold else FontWeight.Normal,
-                                color = if (subTab == "Movimientos") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "Movimientos",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (subTab == "Movimientos") FontWeight.Bold else FontWeight.Normal,
+                            color = if (subTab == "Movimientos") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
                     }
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = if (subTab == "Programados") OLED_SURFACE else Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { subTab = "Programados" }
+                        modifier = Modifier.clickable { subTab = "Programados" }
                     ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
+                        Text(
+                            text = "Programados",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (subTab == "Programados") FontWeight.Bold else FontWeight.Normal,
+                            color = if (subTab == "Programados") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+=======
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, OLED_BORDER, RoundedCornerShape(20.dp))
+            ) {
+                Row(modifier = Modifier.fillMaxWidth().padding(2.dp)) {
+                    listOf(
+                        "Movimientos" to "Movimientos",
+                        "Programados" to "Programados",
+                        "Deudas Naturales" to "Deudas",
+                        "Plan" to "Plan"
+                    ).forEach { (tabKey, tabLabel) ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (subTab == tabKey) OLED_SURFACE else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { subTab = tabKey }
                         ) {
-                            Text(
-                                text = "Programados",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (subTab == "Programados") FontWeight.Bold else FontWeight.Normal,
-                                color = if (subTab == "Programados") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = tabLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (subTab == tabKey) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (subTab == tabKey) OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (subTab == "Deudas Naturales") OLED_SURFACE else Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { subTab = "Deudas Naturales" }
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Deudas",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (subTab == "Deudas Naturales") FontWeight.Bold else FontWeight.Normal,
-                                color = if (subTab == "Deudas Naturales") OLED_TEXT_PRIMARY else OLED_TEXT_MUTED,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+>>>>>>> Stashed changes
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
-
+<<<<<<< Updated upstream
             Button(
                 onClick = {
-                    when (subTab) {
-                        "Programados" -> onNewScheduledPaymentClick()
-                        "Deudas Naturales" -> showAddDebtDialog = true
-                        else -> showAddDialog = true
+                    if (subTab == "Programados") {
+                        onNewScheduledPaymentClick()
+                    } else {
+                        showAddDialog = true
                     }
                 },
                 shape = RoundedCornerShape(20.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = when (subTab) {
-                        "Programados" -> OLED_AMBER
-                        "Deudas Naturales" -> OLED_GREEN
-                        else -> Color.White
-                    },
+                    containerColor = if (subTab == "Programados") OLED_AMBER else Color.White,
                     contentColor = OLED_BG
                 ),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(14.dp))
-                    Text(
-                        text = when (subTab) {
-                            "Programados" -> "Pago"
-                            "Deudas Naturales" -> "Deuda"
-                            else -> "Mov."
-                        },
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false
+                    Text(if (subTab == "Programados") "Pago" else "Movimiento", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
+
+        // Fila 2: MonthSelectorRow centrado horizontalmente
+        MonthSelectorRow(
+            year = selectedYear,
+            month = selectedMonth,
+            onPrevMonth = onPrevMonth,
+            onNextMonth = onNextMonth
+        )
+
+        // Fila 3: Barra de búsqueda Buscar... con SearchIcon como leadingIcon
+        if (subTab == "Movimientos") {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Buscar...", color = OLED_TEXT_MUTED, fontSize = 12.sp) },
+                leadingIcon = {
+                    Icon(SearchIcon, contentDescription = "Buscar", tint = OLED_TEXT_MUTED, modifier = Modifier.size(16.dp))
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = OLED_SURFACE,
+                    unfocusedContainerColor = OLED_SURFACE,
+                    focusedBorderColor = OLED_BORDER,
+                    unfocusedBorderColor = OLED_BORDER,
+                    focusedTextColor = OLED_TEXT_PRIMARY,
+                    unfocusedTextColor = OLED_TEXT_PRIMARY
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(searchFocusRequester)
+            )
+
+            PersonFilterRow(
+                selected = personFilter,
+                customDisplayName = customDisplayName,
+                onSelect = { personFilter = it }
+            )
+
+            // Transactions list
+            if (filteredTransactions.isEmpty()) {
+                OledCard {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("No hay movimientos registrados", color = OLED_TEXT_MUTED, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            } else {
+                filteredTransactions.forEach { tx ->
+                    TransactionItemCard(
+                        transaction = tx,
+                        customDisplayName = customDisplayName,
+                        onEdit = { selectedTxForEdit = tx },
+                        onDelete = {
+                            scope.launch { tx.id?.let { Backend.deleteTransaction(it) } }
+                        }
                     )
                 }
             }
-        }
-
-        // Fila 2: MonthSelectorRow centrado horizontalmente (Oculto en Deudas Naturales)
-        if (subTab != "Deudas Naturales") {
-            MonthSelectorRow(
-                year = selectedYear,
-                month = selectedMonth,
-                onPrevMonth = onPrevMonth,
-                onNextMonth = onNextMonth
+        } else {
+            ProgramadosView(
+                scheduledPayments = scheduledPayments,
+                selectedYear = selectedYear,
+                selectedMonth = selectedMonth,
+                onMarkAsPaid = { payment -> scope.launch { Backend.markScheduledPaymentAsPaid(payment) } },
+                onEdit = onEditScheduledPayment,
+                onDelete = onDeleteScheduledPayment,
+                onNewScheduledPaymentClick = onNewScheduledPaymentClick,
+                modifier = Modifier.fillMaxWidth(),
+                scrollable = false
             )
         }
-
-        when (subTab) {
-            "Movimientos" -> {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Buscar...", color = OLED_TEXT_MUTED, fontSize = 12.sp) },
-                    leadingIcon = {
-                        Icon(SearchIcon, contentDescription = "Buscar", tint = OLED_TEXT_MUTED, modifier = Modifier.size(16.dp))
-                    },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = OLED_SURFACE,
-                        unfocusedContainerColor = OLED_SURFACE,
-                        focusedBorderColor = OLED_BORDER,
-                        unfocusedBorderColor = OLED_BORDER,
-                        focusedTextColor = OLED_TEXT_PRIMARY,
-                        unfocusedTextColor = OLED_TEXT_PRIMARY
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(searchFocusRequester)
+=======
+            // Fila 2: MonthSelectorRow centrado horizontalmente (Oculto en Deudas Naturales y Plan)
+            if (subTab != "Deudas Naturales" && subTab != "Plan") {
+                MonthSelectorRow(
+                    year = selectedYear,
+                    month = selectedMonth,
+                    onPrevMonth = onPrevMonth,
+                    onNextMonth = onNextMonth
                 )
+            }
 
-                PersonFilterRow(
-                    selected = personFilter,
-                    customDisplayName = customDisplayName,
-                    onSelect = { personFilter = it }
-                )
+            when (subTab) {
+                "Movimientos" -> {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Buscar...", color = OLED_TEXT_MUTED, fontSize = 12.sp) },
+                        leadingIcon = {
+                            Icon(SearchIcon, contentDescription = "Buscar", tint = OLED_TEXT_MUTED, modifier = Modifier.size(16.dp))
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = OLED_SURFACE,
+                            unfocusedContainerColor = OLED_SURFACE,
+                            focusedBorderColor = OLED_BORDER,
+                            unfocusedBorderColor = OLED_BORDER,
+                            focusedTextColor = OLED_TEXT_PRIMARY,
+                            unfocusedTextColor = OLED_TEXT_PRIMARY
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
+                    )
 
-                if (filteredTransactions.isEmpty()) {
-                    OledCard {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("No hay movimientos registrados", color = OLED_TEXT_MUTED, style = MaterialTheme.typography.bodySmall)
+                    PersonFilterRow(
+                        selected = personFilter,
+                        customDisplayName = customDisplayName,
+                        onSelect = { personFilter = it }
+                    )
+
+                    if (filteredTransactions.isEmpty()) {
+                        OledCard {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("No hay movimientos registrados", color = OLED_TEXT_MUTED, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    } else {
+                        filteredTransactions.forEach { tx ->
+                            TransactionItemCard(
+                                transaction = tx,
+                                customDisplayName = customDisplayName,
+                                onEdit = { selectedTxForEdit = tx },
+                                onDelete = {
+                                    scope.launch { tx.id?.let { Backend.deleteTransaction(it) } }
+                                }
+                            )
                         }
                     }
-                } else {
-                    filteredTransactions.forEach { tx ->
-                        TransactionItemCard(
-                            transaction = tx,
-                            customDisplayName = customDisplayName,
-                            onEdit = { selectedTxForEdit = tx },
-                            onDelete = {
-                                scope.launch { tx.id?.let { Backend.deleteTransaction(it) } }
+                }
+                "Programados" -> {
+                    ProgramadosView(
+                        scheduledPayments = scheduledPayments,
+                        selectedYear = selectedYear,
+                        selectedMonth = selectedMonth,
+                        onMarkAsPaid = { payment -> scope.launch { Backend.markScheduledPaymentAsPaid(payment) } },
+                        onEdit = onEditScheduledPayment,
+                        onDelete = onDeleteScheduledPayment,
+                        onNewScheduledPaymentClick = onNewScheduledPaymentClick,
+                        modifier = Modifier.fillMaxWidth(),
+                        scrollable = false
+                    )
+                }
+                "Deudas Naturales" -> {
+                    PersonalDebtsSection(
+                        personalDebts = personalDebts,
+                        onAddDebtClick = {
+                            selectedDebtToEdit = null
+                            showAddDebtDialog = true
+                        },
+                        onPayDebtClick = { debt -> selectedDebtForPay = debt },
+                        onDeleteDebtClick = { debt -> scope.launch { debt.id?.let { Backend.deletePersonalDebt(it) } } },
+                        onEditDebtClick = { debt -> selectedDebtToEdit = debt },
+                        modifier = Modifier.fillMaxWidth(),
+                        scrollable = false,
+                        selectedDebtTab = debtSubTab,
+                        onDebtTabChange = { debtSubTab = it }
+                    )
+                }
+                "Plan" -> {
+                    DebtPlanScreen(
+                        accountDetailStates = accountDetailStates,
+                        personalDebts = personalDebts,
+                        scheduledPayments = scheduledPayments,
+                        activeAccounts = activeAccounts,
+                        principalAccount = principalAccount,
+                        onPayObligation = { obl, amt, srcAcc ->
+                            scope.launch {
+                                val tx = Transaction(
+                                    description = "Abono a ${obl.name}",
+                                    amount = amt,
+                                    category = obl.debtCategory.displayName,
+                                    type = "EXPENSE",
+                                    account = srcAcc,
+                                    date = todayDateString(),
+                                    createdBy = currentUserEmail
+                                )
+                                Backend.addTransaction(tx)
+
+                                when (obl.sourceType) {
+                                    ObligationSourceType.PERSONAL_DEBT -> {
+                                        val d = personalDebts.firstOrNull { it.id == obl.originalId }
+                                        if (d != null) Backend.payPersonalDebt(d, amt)
+                                    }
+                                    ObligationSourceType.SCHEDULED_PAYMENT -> {
+                                        val s = scheduledPayments.firstOrNull { it.id?.toString() == obl.originalId }
+                                        if (s != null) Backend.markScheduledPaymentAsPaid(s)
+                                    }
+                                    ObligationSourceType.ACCOUNT_CREDIT -> {}
+                                }
                             }
-                        )
-                    }
+                        },
+                        onEditObligation = { obl ->
+                            when (obl.sourceType) {
+                                ObligationSourceType.PERSONAL_DEBT -> {
+                                    val d = personalDebts.firstOrNull { it.id == obl.originalId || it.personName.equals(obl.name.replace("Deuda: ", "").substringBefore(" ("), ignoreCase = true) }
+                                    selectedDebtToEdit = d
+                                }
+                                ObligationSourceType.SCHEDULED_PAYMENT -> {
+                                    val s = scheduledPayments.firstOrNull { it.id?.toString() == obl.originalId || it.title.equals(obl.name, ignoreCase = true) }
+                                    if (s != null) onEditScheduledPayment(s)
+                                }
+                                ObligationSourceType.ACCOUNT_CREDIT -> {
+                                    scope.launch {
+                                        val accs = Backend.getAccounts(currentUserEmail ?: "")
+                                        val acc = accs.firstOrNull { it.id?.toString() == obl.originalId || it.name.equals(obl.name, ignoreCase = true) }
+                                        if (acc != null) selectedAccountToEdit = acc
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        scrollable = false
+                    )
                 }
             }
-            "Programados" -> {
-                ProgramadosView(
-                    scheduledPayments = scheduledPayments,
-                    selectedYear = selectedYear,
-                    selectedMonth = selectedMonth,
-                    onMarkAsPaid = { payment -> scope.launch { Backend.markScheduledPaymentAsPaid(payment) } },
-                    onEdit = onEditScheduledPayment,
-                    onDelete = onDeleteScheduledPayment,
-                    onNewScheduledPaymentClick = onNewScheduledPaymentClick,
-                    modifier = Modifier.fillMaxWidth(),
-                    scrollable = false
-                )
-            }
-            "Deudas Naturales" -> {
-                PersonalDebtsSection(
-                    personalDebts = personalDebts,
-                    onAddDebtClick = { showAddDebtDialog = true },
-                    onPayDebtClick = { debt -> selectedDebtForPay = debt },
-                    onDeleteDebtClick = { debt -> scope.launch { debt.id?.let { Backend.deletePersonalDebt(it) } } },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+
+            Spacer(modifier = Modifier.height(80.dp))
         }
+
+        val fabText = when (subTab) {
+            "Programados" -> "Nuevo pago"
+            "Deudas Naturales" -> "Nueva deuda"
+            "Plan" -> "Nuevo abono"
+            else -> "Nuevo movimiento"
+        }
+        val fabBgColor = when (subTab) {
+            "Programados" -> OLED_AMBER
+            "Deudas Naturales" -> if (debtSubTab == "DEBO") Color(0xFFEF4444) else Color(0xFF22C55E)
+            "Plan" -> Color(0xFF10B981)
+            else -> Color(0xFF22C55E)
+        }
+        val fabContentColor = when (subTab) {
+            "Deudas Naturales" -> if (debtSubTab == "DEBO") Color.White else OLED_BG
+            else -> OLED_BG
+        }
+
+        // Botón de acción flotante (FAB) cómodo en la esquina inferior derecha
+        ExtendedFloatingActionButton(
+            onClick = {
+                when (subTab) {
+                    "Programados" -> onNewScheduledPaymentClick()
+                    "Deudas Naturales" -> {
+                        selectedDebtToEdit = null
+                        showAddDebtDialog = true
+                    }
+                    else -> showAddDialog = true
+                }
+            },
+            icon = { Icon(PlusIcon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            text = {
+                Text(
+                    text = fabText,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            },
+            containerColor = fabBgColor,
+            contentColor = fabContentColor,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = 12.dp)
+        )
+>>>>>>> Stashed changes
     }
 
     if (selectedTxForEdit != null) {
@@ -818,29 +1103,55 @@ fun FinanzasSectionMobile(
             }
         )
     }
+<<<<<<< Updated upstream
+=======
 
-    if (showAddDebtDialog) {
+    if (showAddDebtDialog || selectedDebtToEdit != null) {
         PersonalDebtFormDialog(
-            onDismiss = { showAddDebtDialog = false },
-            onSave = { debt ->
-                scope.launch { Backend.addPersonalDebt(debt) }
+            debtToEdit = selectedDebtToEdit,
+            onDismiss = {
                 showAddDebtDialog = false
+                selectedDebtToEdit = null
+            },
+            onSave = { debt ->
+                scope.launch {
+                    if (debt.id != null) {
+                        Backend.updatePersonalDebt(debt)
+                    } else {
+                        Backend.addPersonalDebt(debt)
+                    }
+                }
+                showAddDebtDialog = false
+                selectedDebtToEdit = null
             }
         )
     }
 
-    if (selectedDebtForPay != null) {
+    if (selectedAccountToEdit != null) {
+        AccountFormDialog(
+            accountToEdit = selectedAccountToEdit,
+            onDismiss = { selectedAccountToEdit = null },
+            onSave = { acc ->
+                scope.launch { Backend.updateAccount(acc) }
+                selectedAccountToEdit = null
+            }
+        )
+    }
+
+    selectedDebtForPay?.let { debtToPay ->
         PayPersonalDebtDialog(
-            debt = selectedDebtForPay!!,
+            debt = debtToPay,
+            activeAccounts = activeAccounts,
+            principalAccount = principalAccount,
             onDismiss = { selectedDebtForPay = null },
-            onConfirmPay = { amt ->
-                scope.launch { Backend.payPersonalDebt(selectedDebtForPay!!, amt) }
+            onConfirmPay = { amt, selectedAcc, createTx ->
                 selectedDebtForPay = null
+                scope.launch { Backend.payPersonalDebt(debtToPay, amt, selectedAcc, createTx) }
             }
         )
     }
+>>>>>>> Stashed changes
 }
-
 
 @Composable
 fun ProgramadosView(
@@ -858,40 +1169,35 @@ fun ProgramadosView(
     val cardBills = scheduledPayments.filter { it.isCreditCardBill }
     val upcoming = scheduledPayments.filter { !it.isCreditCardBill }
 
-    val colModifier = if (scrollable) modifier.verticalScroll(rememberScrollState()) else modifier
+    Box(modifier = modifier) {
+        val colModifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
 
-    Column(
-        modifier = colModifier,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        OledCard {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("POR PAGAR · ${MONTH_NAMES.getOrElse(selectedMonth - 1) { "MES" }.uppercase()} $selectedYear", style = MaterialTheme.typography.labelSmall, color = OLED_TEXT_MUTED)
-                    Text(totalPending.formatCop(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = OLED_AMBER)
-                }
-
-                if (onNewScheduledPaymentClick != null) {
-                    Button(
-                        onClick = onNewScheduledPaymentClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = OLED_AMBER, contentColor = OLED_BG),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(16.dp))
-                            Text("+ Pago Programado", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                    }
+        Column(
+            modifier = colModifier,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            OledCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                ) {
+                    Text(
+                        text = "POR PAGAR · ${MONTH_NAMES.getOrElse(selectedMonth - 1) { "MES" }.uppercase()} $selectedYear",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OLED_TEXT_MUTED,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = totalPending.formatCop(),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = OLED_AMBER,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-        }
 
         if (cardBills.isNotEmpty()) {
             Text("FACTURAS DE TARJETAS", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = OLED_AMBER)
@@ -921,6 +1227,7 @@ fun ProgramadosView(
             }
         }
     }
+}
 }
 
 @Composable

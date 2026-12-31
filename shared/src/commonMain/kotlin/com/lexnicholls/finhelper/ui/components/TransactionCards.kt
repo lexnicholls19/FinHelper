@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lexnicholls.finhelper.ArrowDownIcon
@@ -33,32 +34,38 @@ fun TransactionItemCard(
 ) {
     val currentUserEmail = Backend.currentUserEmail()
     val personName = getPersonName(transaction.createdBy, currentUserEmail, customDisplayName)
+    val isPocket = transaction.category.trim().equals("Bolsillos", ignoreCase = true)
     val isExpense = transaction.type == "EXPENSE"
     val isTransfer = transaction.type == "TRANSFER"
 
     val titleText = when {
+        transaction.description.isNotBlank() -> transaction.description
         isTransfer -> "${transaction.account} ➔ ${transaction.destinationAccount ?: "Destino"}"
-        else -> transaction.description.ifBlank { transaction.category }
+        else -> transaction.category
     }
 
     val subtitleText = when {
-        isTransfer -> "Transferencia • ${transaction.date}"
+        isPocket -> "Bolsillo · ${transaction.date}"
+        isTransfer -> "Transferencia · ${transaction.date}"
         else -> "${transaction.account} · ${transaction.category} · ${transaction.date}"
     }
 
     val amountColor = when {
+        isPocket -> OLED_BLUE
         isTransfer -> OLED_BLUE
         isExpense -> OLED_RED
         else -> OLED_GREEN
     }
 
     val iconVector = when {
+        isPocket -> ArrowRightLeftIcon
         isTransfer -> ArrowRightLeftIcon
         isExpense -> ArrowDownIcon
         else -> ArrowUpIcon
     }
 
     val amountPrefix = when {
+        isPocket -> ""
         isTransfer -> ""
         isExpense -> "- "
         else -> "+ "
@@ -103,6 +110,19 @@ fun TransactionItemCard(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
+                        if (transaction.installments != null && transaction.installments > 1) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = OLED_AMBER.copy(alpha = 0.15f)
+                            ) {
+                                Text(
+                                    text = "${transaction.installments} cuotas",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OLED_AMBER,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -136,12 +156,23 @@ fun AccountTransactionItemCard(
     val currentUserEmail = Backend.currentUserEmail()
     val personName = getPersonName(transaction.createdBy, currentUserEmail, customDisplayName)
 
-    val isIncomingTransfer = transaction.type == "TRANSFER" && transaction.destinationAccount?.trim()?.equals(accountName.trim(), ignoreCase = true) == true
-    val isOutgoingTransfer = transaction.type == "TRANSFER" && transaction.account.trim().equals(accountName.trim(), ignoreCase = true)
+    val isPocket = transaction.category.trim().equals("Bolsillos", ignoreCase = true)
+    val accountTrimmed = accountName.trim()
+    val destAcc = (transaction.destinationAccount ?: transaction.toAccount ?: "").trim()
+
+    val isIncomingTransfer = transaction.type == "TRANSFER" && destAcc.equals(accountTrimmed, ignoreCase = true)
+    val isOutgoingTransfer = transaction.type == "TRANSFER" && transaction.account.trim().equals(accountTrimmed, ignoreCase = true)
     val isExpense = transaction.type == "EXPENSE"
     val isIncome = transaction.type == "INCOME"
 
     val (badgeText, badgeColor, amountPrefix, amtColor, icon) = when {
+        isPocket -> {
+            if (isIncomingTransfer) {
+                Tuple5("Bolsillo", OLED_BLUE, "+ ", OLED_GREEN, ArrowUpIcon)
+            } else {
+                Tuple5("Bolsillo", OLED_BLUE, "- ", OLED_BLUE, ArrowDownIcon)
+            }
+        }
         isCreditCard -> {
             if (isExpense || isOutgoingTransfer) {
                 Tuple5("Compra", OLED_RED, "- ", OLED_RED, ArrowDownIcon)
@@ -151,21 +182,43 @@ fun AccountTransactionItemCard(
         }
         else -> {
             when {
-                isIncome || isIncomingTransfer -> Tuple5("Ingreso / Entrante", OLED_GREEN, "+ ", OLED_GREEN, ArrowUpIcon)
+                isIncomingTransfer -> Tuple5("Transf. Entrante", OLED_GREEN, "+ ", OLED_GREEN, ArrowUpIcon)
+                isOutgoingTransfer -> Tuple5("Transf. Saliente", OLED_BLUE, "- ", OLED_BLUE, ArrowDownIcon)
+                isIncome -> Tuple5("Ingreso", OLED_GREEN, "+ ", OLED_GREEN, ArrowUpIcon)
                 isExpense -> Tuple5("Gasto", OLED_RED, "- ", OLED_RED, ArrowDownIcon)
-                else -> Tuple5("Transferencia Saliente", OLED_BLUE, "- ", OLED_BLUE, ArrowRightLeftIcon)
+                else -> Tuple5("Transferencia", OLED_BLUE, "- ", OLED_BLUE, ArrowDownIcon)
             }
         }
     }
 
-    val titleText = when {
-        transaction.type == "TRANSFER" -> {
-            if (isIncomingTransfer) "De ${transaction.account}" else "Hacia ${transaction.destinationAccount ?: "Otra cuenta"}"
-        }
-        else -> transaction.description.ifBlank { transaction.category }
+    val transferAccountSub = if (isIncomingTransfer) {
+        "Desde ${transaction.account}"
+    } else {
+        "Hacia ${if (destAcc.isNotBlank()) destAcc else "Otra cuenta"}"
     }
 
-    val subtitleText = "${transaction.category} · ${transaction.date}"
+    val titleText = when {
+        transaction.type == "TRANSFER" -> {
+            if (transaction.description.isNotBlank() && !transaction.description.startsWith("Transferencia")) {
+                transaction.description
+            } else {
+                transferAccountSub
+            }
+        }
+        transaction.description.isNotBlank() -> transaction.description
+        else -> transaction.category
+    }
+
+    val subtitleText = when {
+        transaction.type == "TRANSFER" -> {
+            if (transaction.description.isNotBlank() && !transaction.description.startsWith("Transferencia")) {
+                "$transferAccountSub · ${transaction.date}"
+            } else {
+                "${transaction.category} · ${transaction.date}"
+            }
+        }
+        else -> "${transaction.category} · ${transaction.date}"
+    }
 
     OledCard(modifier = Modifier.clickable { onEdit() }) {
         Row(
@@ -207,6 +260,19 @@ fun AccountTransactionItemCard(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
+                        if (transaction.installments != null && transaction.installments > 1) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = OLED_AMBER.copy(alpha = 0.15f)
+                            ) {
+                                Text(
+                                    text = "${transaction.installments} cuotas",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OLED_AMBER,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -240,27 +306,63 @@ fun ScheduledItemCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(payment.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = OLED_TEXT_PRIMARY)
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = payment.title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = OLED_TEXT_PRIMARY,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = if (payment.isCreditCardBill) OLED_AMBER.copy(alpha = 0.2f) else OLED_BLUE.copy(alpha = 0.2f)
                     ) {
                         Text(
                             text = if (payment.isCreditCardBill) "Tarjeta" else payment.frequency,
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
                             color = if (payment.isCreditCardBill) OLED_AMBER else OLED_BLUE,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+
+                    if (payment.category.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = OLED_SURFACE
+                        ) {
+                            Text(
+                                text = payment.category,
+                                fontSize = 11.sp,
+                                color = OLED_TEXT_MUTED,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "• Vence: ${payment.dueDate}${payment.installmentsInfo?.let { " ($it)" } ?: ""}",
+                        fontSize = 11.sp,
+                        color = OLED_TEXT_MUTED,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Vence: ${payment.dueDate}${payment.installmentsInfo?.let { " • $it" } ?: ""}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OLED_TEXT_MUTED
-                )
             }
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,7 +374,13 @@ fun ScheduledItemCard(
                         colors = ButtonDefaults.buttonColors(containerColor = OLED_GREEN, contentColor = OLED_BG),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                     ) {
-                        Text("Marcar pagado", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Marcar pagado",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
                 IconButton(

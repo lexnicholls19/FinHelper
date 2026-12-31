@@ -33,6 +33,7 @@ fun DesktopSidebar(
     onSelectSection: (String) -> Unit,
     onNewMovementClick: () -> Unit,
     onNewScheduledPaymentClick: () -> Unit,
+    onNewDebtClick: () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     Column(
@@ -55,7 +56,7 @@ fun DesktopSidebar(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Prominent White Button (+ Nuevo Movimiento)
+                // Prominent White Button (Nuevo Movimiento)
                 Button(
                     onClick = onNewMovementClick,
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = OLED_BG),
@@ -67,11 +68,11 @@ fun DesktopSidebar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(16.dp))
-                        Text("+ Nuevo Movimiento", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Nuevo Movimiento", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
 
-                // Amber Button (+ Pago Programado)
+                // Amber Button (Pago Programado)
                 Button(
                     onClick = onNewScheduledPaymentClick,
                     colors = ButtonDefaults.buttonColors(containerColor = OLED_AMBER, contentColor = OLED_BG),
@@ -83,7 +84,23 @@ fun DesktopSidebar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(PlusIcon, contentDescription = null, tint = OLED_BG, modifier = Modifier.size(16.dp))
-                        Text("+ Pago Programado", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Pago Programado", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+
+                // Red/Coral Button (Nueva Deuda Natural)
+                Button(
+                    onClick = onNewDebtClick,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444), contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(PlusIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("Nueva Deuda Natural", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
             }

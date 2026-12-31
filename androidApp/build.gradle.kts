@@ -30,8 +30,13 @@ android {
         applicationId = "com.lexnicholls.finhelper"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 3
-        versionName = "1.2.0"
+<<<<<<< Updated upstream
+        versionCode = 2
+        versionName = "1.1.0"
+=======
+        versionCode = (project.property("finhelper.versionCode") as String).toInt()
+        versionName = project.property("finhelper.version") as String
+>>>>>>> Stashed changes
     }
     packaging {
         resources {
