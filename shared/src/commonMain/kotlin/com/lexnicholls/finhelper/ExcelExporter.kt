@@ -1,12 +1,15 @@
 package com.lexnicholls.finhelper
 
 import com.lexnicholls.finhelper.domain.AccountDetailState
+import com.lexnicholls.finhelper.domain.DebtPlanSimulationResult
+import com.lexnicholls.finhelper.domain.buildUnifiedObligations
 import com.lexnicholls.finhelper.domain.calculateCdtProgressSummary
 import com.lexnicholls.finhelper.domain.calculateFinancialSummary
 import com.lexnicholls.finhelper.domain.calculateMonthlyEvolution
+import com.lexnicholls.finhelper.domain.simulateDebtPayoff
 
 /**
- * Genera un archivo .xlsx profesional de 4 hojas réplica del formato visual clásico
+ * Genera un archivo .xlsx profesional de 5 hojas réplica del formato visual clásico
  * de FinHelper, compatible con Kotlin Multiplatform y estricto OOXML.
  */
 fun generateMonthlyExcel(
@@ -18,14 +21,23 @@ fun generateMonthlyExcel(
     currentYear: Int = 2026,
     currentMonth: Int = 3,
     user1Email: String = "user1@example.com",
-    user2Email: String = "user2@example.com"
+    user2Email: String = "user2@example.com",
+    personalDebts: List<PersonalDebt> = emptyList(),
+    scheduledPayments: List<ScheduledPayment> = emptyList(),
+    debtSimulationResult: DebtPlanSimulationResult? = null
 ): ByteArray {
     val sharedStrings = SharedStringsTable()
+
+    val effectiveDebtResult = debtSimulationResult ?: run {
+        val uObligations = buildUnifiedObligations(accountStates, personalDebts, scheduledPayments)
+        simulateDebtPayoff(uObligations, 1_000_000L)
+    }
 
     val sheet1Xml = buildResumenSheetXml(monthLabel, transactions, accountStates, cdts, allTransactions, currentYear, currentMonth, sharedStrings)
     val sheet2Xml = buildMovimientosSheetXml(transactions, sharedStrings)
     val sheet3Xml = buildCuentasSheetXml(accountStates, sharedStrings)
     val sheet4Xml = buildCdtsSheetXml(cdts, sharedStrings)
+    val sheet5Xml = buildDebtPlanSheetXml(effectiveDebtResult, sharedStrings)
 
     val sharedStringsXml = sharedStrings.toXml()
     val workbookXml = buildWorkbookXml()
@@ -44,7 +56,8 @@ fun generateMonthlyExcel(
         "xl/worksheets/sheet1.xml" to sheet1Xml.toByteArray(Charsets.UTF_8),
         "xl/worksheets/sheet2.xml" to sheet2Xml.toByteArray(Charsets.UTF_8),
         "xl/worksheets/sheet3.xml" to sheet3Xml.toByteArray(Charsets.UTF_8),
-        "xl/worksheets/sheet4.xml" to sheet4Xml.toByteArray(Charsets.UTF_8)
+        "xl/worksheets/sheet4.xml" to sheet4Xml.toByteArray(Charsets.UTF_8),
+        "xl/worksheets/sheet5.xml" to sheet5Xml.toByteArray(Charsets.UTF_8)
     )
 
     return zipBytes(entries)
@@ -658,6 +671,60 @@ private fun buildCdtsSheetXml(
 }
 
 // -----------------------------------------------------------------------------
+// HOJA 5: PLAN DE PAGOS DE DEUDAS
+// -----------------------------------------------------------------------------
+private fun buildDebtPlanSheetXml(
+    debtSimulationResult: DebtPlanSimulationResult?,
+    sharedStrings: SharedStringsTable
+): String {
+    val widths = mapOf(
+        1 to 14.0, 2 to 28.0, 3 to 18.0, 4 to 18.0, 5 to 18.0, 6 to 22.0, 7 to 30.0
+    )
+    val snapshots = debtSimulationResult?.monthlySnapshots ?: emptyList()
+    val lastRow = maxOf(2, snapshots.size + 1)
+    val grid = WorkSheetGrid(
+        columnWidths = widths,
+        freezeHeader = true,
+        autoFilterRange = "A1:G$lastRow",
+        isFirstSheet = false
+    )
+
+    grid.setCell(1, 1, CellSpec(text = "Mes", styleIndex = 5))
+    grid.setCell(1, 2, CellSpec(text = "Objetivo en Ataque", styleIndex = 5))
+    grid.setCell(1, 3, CellSpec(text = "Pago Total Mes", styleIndex = 5))
+    grid.setCell(1, 4, CellSpec(text = "Abono a Capital", styleIndex = 5))
+    grid.setCell(1, 5, CellSpec(text = "Intereses del Mes", styleIndex = 5))
+    grid.setCell(1, 6, CellSpec(text = "Saldo Restante Total", styleIndex = 5))
+    grid.setCell(1, 7, CellSpec(text = "Deudas Liquidadas", styleIndex = 5))
+
+    if (snapshots.isEmpty()) {
+        grid.setCell(2, 1, CellSpec(text = "-", styleIndex = 1))
+        grid.setCell(2, 2, CellSpec(text = "Sin deudas en simulación", styleIndex = 1))
+        grid.setCell(2, 3, CellSpec(value = "0", styleIndex = 13))
+        grid.setCell(2, 4, CellSpec(value = "0", styleIndex = 13))
+        grid.setCell(2, 5, CellSpec(value = "0", styleIndex = 13))
+        grid.setCell(2, 6, CellSpec(value = "0", styleIndex = 13))
+        grid.setCell(2, 7, CellSpec(text = "-", styleIndex = 1))
+    } else {
+        var r = 2
+        for (snap in snapshots) {
+            val paidOffStr = if (snap.debtsPaidOffThisMonth.isNotEmpty()) snap.debtsPaidOffThisMonth.joinToString(", ") else "-"
+
+            grid.setCell(r, 1, CellSpec(text = snap.monthIso, styleIndex = 1))
+            grid.setCell(r, 2, CellSpec(text = snap.targetInAttackName, styleIndex = 1))
+            grid.setCell(r, 3, CellSpec(value = snap.totalPaymentMonth.toString(), styleIndex = 13))
+            grid.setCell(r, 4, CellSpec(value = snap.totalCapitalPaid.toString(), styleIndex = 13))
+            grid.setCell(r, 5, CellSpec(value = snap.totalInterestMonth.toString(), styleIndex = 13))
+            grid.setCell(r, 6, CellSpec(value = snap.totalRemainingBalance.toString(), styleIndex = 13))
+            grid.setCell(r, 7, CellSpec(text = paidOffStr, styleIndex = 1))
+            r++
+        }
+    }
+
+    return grid.toXml(sharedStrings)
+}
+
+// -----------------------------------------------------------------------------
 // ESTILOS DE LIBRO ARIAL CON PALETA CLÁSICA
 // -----------------------------------------------------------------------------
 private fun buildWorkbookXml(): String {
@@ -669,6 +736,7 @@ private fun buildWorkbookXml(): String {
             <sheet name="Movimientos" sheetId="2" r:id="rId2"/>
             <sheet name="Cuentas y Bolsillos" sheetId="3" r:id="rId3"/>
             <sheet name="CDTs" sheetId="4" r:id="rId4"/>
+            <sheet name="Plan de Pagos" sheetId="5" r:id="rId5"/>
           </sheets>
           <calcPr calcId="191029" fullCalcOnLoad="1"/>
         </workbook>
@@ -761,6 +829,7 @@ private fun buildContentTypesXml(): String {
           <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
           <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
           <Override PartName="/xl/worksheets/sheet4.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+          <Override PartName="/xl/worksheets/sheet5.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
           <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
           <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
         </Types>
@@ -784,8 +853,9 @@ private fun buildWorkbookRelsXml(): String {
           <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
           <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>
           <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet4.xml"/>
-          <Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-          <Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
+          <Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet5.xml"/>
+          <Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+          <Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
         </Relationships>
     """.trimIndent()
 }

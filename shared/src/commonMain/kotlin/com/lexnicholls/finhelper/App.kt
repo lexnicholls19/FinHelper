@@ -24,6 +24,15 @@ fun App() {
         val isAuthenticated = sessionStatus is SessionStatus.Authenticated
         val userEmail = Backend.currentUserEmail()
 
+<<<<<<< Updated upstream
+=======
+        LaunchedEffect(sessionStatus) {
+            if (sessionStatus is SessionStatus.Authenticated) {
+                Backend.syncUserProfileAndHouseholdAsync()
+            }
+        }
+
+>>>>>>> Stashed changes
         Scaffold(
             containerColor = OLED_BG,
             modifier = Modifier.statusBarsPadding()

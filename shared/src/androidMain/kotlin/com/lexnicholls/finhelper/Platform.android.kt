@@ -63,6 +63,18 @@ actual fun getPreference(key: String, defaultValue: String): String {
     return sp.getString(key, defaultValue) ?: defaultValue
 }
 
+actual fun savePreference(key: String, value: Boolean) {
+    val ctx = appContext ?: return
+    val sp = ctx.getSharedPreferences("finhelper_settings", Context.MODE_PRIVATE)
+    sp.edit().putBoolean(key, value).apply()
+}
+
+actual fun getPreference(key: String, defaultValue: Boolean): Boolean {
+    val ctx = appContext ?: return defaultValue
+    val sp = ctx.getSharedPreferences("finhelper_settings", Context.MODE_PRIVATE)
+    return sp.getBoolean(key, defaultValue)
+}
+
 actual fun zipBytes(entries: Map<String, ByteArray>): ByteArray {
     val baos = java.io.ByteArrayOutputStream()
     val zos = java.util.zip.ZipOutputStream(baos)

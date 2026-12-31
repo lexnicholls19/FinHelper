@@ -19,7 +19,8 @@ data class FinancialSummary(
 fun calculateFinancialSummary(
     accountStates: List<AccountDetailState>,
     cdts: List<CdtItem>,
-    monthTransactions: List<Transaction>
+    monthTransactions: List<Transaction>,
+    includeCreditInAvailableBalance: Boolean = false
 ): FinancialSummary {
     var liquidBalance = 0.0
     var totalPockets = 0.0
@@ -28,9 +29,21 @@ fun calculateFinancialSummary(
     for (state in accountStates) {
         if (state.account.type == "CREDIT") {
             totalUsedCredit += state.usedCredit
+<<<<<<< Updated upstream
         } else {
             liquidBalance += state.accumulatedBalance
             totalPockets += state.pocketsTotal
+=======
+            totalAvailableCredit += state.availableCredit
+            if (includeCreditInAvailableBalance) {
+                freeAvailableBalance += maxOf(0.0, state.availableCredit)
+            }
+        } else {
+            liquidBalance += state.accumulatedBalance
+            totalPockets += state.pocketsTotal
+            val accountFreeBalance = maxOf(0.0, state.accumulatedBalance)
+            freeAvailableBalance += accountFreeBalance
+>>>>>>> Stashed changes
         }
     }
 

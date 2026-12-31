@@ -1,5 +1,7 @@
 package com.lexnicholls.finhelper.util
 
+import com.lexnicholls.finhelper.CategoryItem
+
 val DEFAULT_ACCOUNTS = listOf(
     "Nequi",
     "Bancolombia",
@@ -84,11 +86,20 @@ fun Double.formatCop(): String {
     return "$prefix$formattedDigits"
 }
 
-fun getCategoriesForType(type: String): List<String> {
+fun Long.formatCop(): String = this.toDouble().formatCop()
+
+fun getCategoriesForType(type: String, categoryItems: List<CategoryItem> = emptyList()): List<String> {
+    val filtered = categoryItems
+        .filter { it.type.equals(type, ignoreCase = true) }
+        .map { it.name.trim() }
+        .filter { it.isNotBlank() }
+        .distinctBy { it.lowercase() }
+    if (filtered.isNotEmpty()) return filtered
+
     return when (type) {
-        "INCOME" -> INCOME_CATEGORIES
+        "INCOME" -> INCOME_CATEGORIES.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
         "TRANSFER" -> listOf("Transferencia", "Otros")
-        else -> EXPENSE_CATEGORIES
+        else -> EXPENSE_CATEGORIES.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
     }
 }
 
@@ -115,4 +126,16 @@ fun formatPctOneDec(pct: Double): String {
     val whole = rounded / 10
     val dec = rounded % 10
     return "$whole.$dec"
+}
+
+fun Throwable.toCleanErrorMessage(fallback: String = "Error al guardar el movimiento"): String {
+    val rawMsg = message?.trim() ?: return fallback
+    val firstLine = rawMsg.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: fallback
+    val cleanLine = when {
+        firstLine.contains("Exception:") -> firstLine.substringAfterLast("Exception:").trim()
+        firstLine.contains("Error:") -> firstLine.substringAfterLast("Error:").trim()
+        else -> firstLine
+    }
+    val finalMsg = if (cleanLine.isNotBlank()) cleanLine else firstLine
+    return finalMsg.take(120)
 }

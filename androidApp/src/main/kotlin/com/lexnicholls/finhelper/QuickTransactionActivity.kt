@@ -84,14 +84,102 @@ fun QuickTransactionDialogContent(
     var amountText by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
 
-    val categories = getCategoriesForType(type)
-    var selectedCategory by remember { mutableStateOf(categories.first()) }
-    var selectedAccount by remember { mutableStateOf(DEFAULT_ACCOUNTS.first()) }
+    val cachedAccountsStr = remember { getPreference("quicktile_accounts", "") }
+    val cachedCategoriesStr = remember { getPreference("quicktile_categories", "") }
+
+    val initialAccounts = remember(cachedAccountsStr) {
+        if (cachedAccountsStr.isNotBlank()) {
+            cachedAccountsStr.split("|")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+        } else {
+            emptyList()
+        }
+    }
+
+    val initialCategories = remember(cachedCategoriesStr) {
+        if (cachedCategoriesStr.isNotBlank()) {
+            cachedCategoriesStr.split("|")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .mapNotNull {
+                    val parts = it.split(":")
+                    if (parts.size == 2) CategoryItem(name = parts[0].trim(), type = parts[1].trim())
+                    else if (parts.isNotEmpty()) CategoryItem(name = parts[0].trim(), type = "EXPENSE")
+                    else null
+                }
+                .distinctBy { it.name.lowercase() }
+        } else {
+            emptyList()
+        }
+    }
+
+    var accountsList by remember { mutableStateOf(initialAccounts) }
+    var categoryItems by remember { mutableStateOf(initialCategories) }
+
+    val displayAccounts = remember(accountsList) {
+        val list = if (accountsList.isNotEmpty()) accountsList else DEFAULT_ACCOUNTS
+        list.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+    }
+    val categories = remember(type, categoryItems) {
+        getCategoriesForType(type, categoryItems)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+    }
+
+    var selectedAccount by remember(displayAccounts) { mutableStateOf(displayAccounts.firstOrNull() ?: "Nequi") }
+    var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull() ?: "Otros") }
 
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
+    }
+
+    LaunchedEffect(userEmail) {
+        if (isLoggedIn) {
+            scope.launch {
+                val freshAccounts = Backend.getAccounts(userEmail ?: "")
+                if (freshAccounts.isNotEmpty()) {
+                    val accNames = freshAccounts
+                        .map { it.name.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinctBy { it.lowercase() }
+                    accountsList = accNames
+                    if (selectedAccount.isBlank() || !accNames.contains(selectedAccount)) {
+                        selectedAccount = accNames.firstOrNull() ?: ""
+                    }
+                    savePreference(
+                        "quicktile_accounts",
+                        accNames.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.joinToString("|")
+                    )
+                }
+                val freshCategories = Backend.getCategories()
+                if (freshCategories.isNotEmpty()) {
+                    val deduplicatedCategories = freshCategories
+                        .distinctBy { it.name.trim().lowercase() }
+                    categoryItems = deduplicatedCategories
+                    val availableCats = getCategoriesForType(type, deduplicatedCategories)
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinctBy { it.lowercase() }
+                    if (selectedCategory.isBlank() || !availableCats.contains(selectedCategory)) {
+                        selectedCategory = availableCats.firstOrNull() ?: ""
+                    }
+                    val catStrings = deduplicatedCategories
+                        .map { "${it.name.trim()}:${it.type.trim()}" }
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinctBy { it.lowercase() }
+                    savePreference(
+                        "quicktile_categories",
+                        catStrings.joinToString("|")
+                    )
+                }
+            }
+        }
     }
 
     Surface(
@@ -185,7 +273,7 @@ fun QuickTransactionDialogContent(
                     color = OLED_TEXT_MUTED
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(DEFAULT_ACCOUNTS) { acc ->
+                    items(displayAccounts) { acc ->
                         FilterChip(
                             selected = selectedAccount == acc,
                             onClick = { selectedAccount = acc },

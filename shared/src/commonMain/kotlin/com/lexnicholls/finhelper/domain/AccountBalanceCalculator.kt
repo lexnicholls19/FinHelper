@@ -64,8 +64,10 @@ fun calculateAccountDetails(
         var historicalAbonos = 0.0
 
         for (tx in historicalTxs) {
+            if (tx.category.trim().equals("Bolsillos", ignoreCase = true)) continue
             val isSrc = tx.account.trim().equals(nameTrimmed, ignoreCase = true)
-            val isDest = tx.destinationAccount?.trim()?.equals(nameTrimmed, ignoreCase = true) == true
+            val destAcc = tx.destinationAccount ?: tx.toAccount
+            val isDest = destAcc?.trim()?.equals(nameTrimmed, ignoreCase = true) == true
 
             when (tx.type) {
                 "EXPENSE" -> if (isSrc) historicalExpenses += tx.amount
@@ -81,8 +83,10 @@ fun calculateAccountDetails(
         var mAbonos = 0.0
 
         for (tx in monthTxs) {
+            if (tx.category.trim().equals("Bolsillos", ignoreCase = true)) continue
             val isSrc = tx.account.trim().equals(nameTrimmed, ignoreCase = true)
-            val isDest = tx.destinationAccount?.trim()?.equals(nameTrimmed, ignoreCase = true) == true
+            val destAcc = tx.destinationAccount ?: tx.toAccount
+            val isDest = destAcc?.trim()?.equals(nameTrimmed, ignoreCase = true) == true
 
             when (tx.type) {
                 "EXPENSE" -> if (isSrc) mExpenses += tx.amount
@@ -110,17 +114,19 @@ fun calculateAccountDetails(
             pocketsTotal = 0.0
         )
     } else {
-        var accBalance = accountItem.initialBalance
+        var rawAccountBalance = accountItem.initialBalance
         for (tx in historicalTxs) {
+            if (tx.category.trim().equals("Bolsillos", ignoreCase = true)) continue
             val isSrc = tx.account.trim().equals(nameTrimmed, ignoreCase = true)
-            val isDest = tx.destinationAccount?.trim()?.equals(nameTrimmed, ignoreCase = true) == true
+            val destAcc = tx.destinationAccount ?: tx.toAccount
+            val isDest = destAcc?.trim()?.equals(nameTrimmed, ignoreCase = true) == true
 
             when (tx.type) {
-                "INCOME" -> if (isSrc) accBalance += tx.amount
-                "EXPENSE" -> if (isSrc) accBalance -= tx.amount
+                "INCOME" -> if (isSrc) rawAccountBalance += tx.amount
+                "EXPENSE" -> if (isSrc) rawAccountBalance -= tx.amount
                 "TRANSFER" -> {
-                    if (isSrc) accBalance -= tx.amount
-                    if (isDest) accBalance += tx.amount
+                    if (isSrc) rawAccountBalance -= tx.amount
+                    if (isDest) rawAccountBalance += tx.amount
                 }
             }
         }
@@ -131,8 +137,10 @@ fun calculateAccountDetails(
         var mTransOut = 0.0
 
         for (tx in monthTxs) {
+            if (tx.category.trim().equals("Bolsillos", ignoreCase = true)) continue
             val isSrc = tx.account.trim().equals(nameTrimmed, ignoreCase = true)
-            val isDest = tx.destinationAccount?.trim()?.equals(nameTrimmed, ignoreCase = true) == true
+            val destAcc = tx.destinationAccount ?: tx.toAccount
+            val isDest = destAcc?.trim()?.equals(nameTrimmed, ignoreCase = true) == true
 
             when (tx.type) {
                 "INCOME" -> if (isSrc) mIncome += tx.amount
@@ -144,15 +152,18 @@ fun calculateAccountDetails(
             }
         }
 
+        val freeAvailableBalance = rawAccountBalance - pocketsTotal
+
         return AccountDetailState(
             account = accountItem,
-            accumulatedBalance = accBalance,
+            accumulatedBalance = freeAvailableBalance,
             monthlyIncome = mIncome,
             monthlyExpenses = mExpense,
             monthlyTransfersIn = mTransIn,
             monthlyTransfersOut = mTransOut,
             pockets = pocketsForAccount,
-            pocketsTotal = pocketsTotal
+            pocketsTotal = pocketsTotal,
+            totalWithPockets = rawAccountBalance
         )
     }
 }

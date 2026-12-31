@@ -1,10 +1,22 @@
 package com.lexnicholls.finhelper.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
@@ -16,8 +28,12 @@ import com.lexnicholls.finhelper.AccountPocket
 import com.lexnicholls.finhelper.BackHandler
 import com.lexnicholls.finhelper.Backend
 import com.lexnicholls.finhelper.CalendarIcon
+import com.lexnicholls.finhelper.AppPreferences
 import com.lexnicholls.finhelper.CdtItem
 import com.lexnicholls.finhelper.HomeIcon
+import com.lexnicholls.finhelper.isDesktopPlatform
+import kotlin.coroutines.cancellation.CancellationException
+import com.lexnicholls.finhelper.PersonalDebt
 import com.lexnicholls.finhelper.ScheduledPayment
 import com.lexnicholls.finhelper.SettingsIcon
 import com.lexnicholls.finhelper.Transaction
@@ -26,33 +42,109 @@ import com.lexnicholls.finhelper.domain.AccountDetailState
 import com.lexnicholls.finhelper.domain.calculateAccountDetails
 import com.lexnicholls.finhelper.domain.calculateFinancialSummary
 import com.lexnicholls.finhelper.domain.getAccountItemForName
+import com.lexnicholls.finhelper.domain.isCredit
 import com.lexnicholls.finhelper.getPreference
 import com.lexnicholls.finhelper.savePreference
 import com.lexnicholls.finhelper.theme.*
 import com.lexnicholls.finhelper.todayDateString
 import com.lexnicholls.finhelper.ui.components.CdtFormDialog
+import com.lexnicholls.finhelper.ui.components.PersonalDebtSidePanelForm
 import com.lexnicholls.finhelper.ui.components.RedeemCdtDialog
 import com.lexnicholls.finhelper.ui.components.ScheduledPaymentFormDialog
+import com.lexnicholls.finhelper.ui.components.ScheduledPaymentSidePanelForm
 import com.lexnicholls.finhelper.ui.components.TransactionFormDialog
 import com.lexnicholls.finhelper.ui.screens.*
 import com.lexnicholls.finhelper.util.*
 import io.github.jan.supabase.annotations.SupabaseExperimental
 import kotlinx.coroutines.launch
 
+sealed interface DesktopDrawerState {
+    data object None : DesktopDrawerState
+    data class TransactionForm(val transactionToEdit: Transaction? = null, val lockedAccountName: String? = null) : DesktopDrawerState
+    data class ScheduledPaymentForm(val paymentToEdit: ScheduledPayment? = null) : DesktopDrawerState
+    data class DebtForm(val debtToEdit: PersonalDebt? = null) : DesktopDrawerState
+    data class CreditCardPaymentForm(val creditAccount: AccountItem, val usedCredit: Double = 0.0) : DesktopDrawerState
+}
+
+@Composable
+fun DesktopSideDrawer(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.4f))
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() }
+                ) {
+                    onDismiss()
+                }
+        )
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(initialOffsetX = { it }),
+        exit = slideOutHorizontally(targetOffsetX = { it }),
+        modifier = Modifier.fillMaxHeight()
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Surface(
+                modifier = Modifier
+                    .width(420.dp)
+                    .fillMaxHeight()
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ) { /* Consumes click propagation */ },
+                color = Color(0xFF141518),
+                tonalElevation = 0.dp,
+                border = BorderStroke(1.dp, OLED_BORDER)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(20.dp)
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
 @OptIn(SupabaseExperimental::class)
 @Composable
 fun MainScreen(userEmail: String) {
     val scope = rememberCoroutineScope()
-    var selectedSection by remember { mutableStateOf("Inicio") }
-    var selectedAccountForDetail by remember { mutableStateOf<AccountItem?>(null) }
-
-    BackHandler(enabled = selectedAccountForDetail != null) {
-        selectedAccountForDetail = null
-    }
-
+    var selectedSection by rememberSaveable { mutableStateOf("Inicio") }
+    var selectedAccountNameForDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var accountItems by remember { mutableStateOf<List<AccountItem>>(emptyList()) }
 
+    val selectedAccountForDetail = remember(selectedAccountNameForDetail, accountItems, userEmail) {
+        selectedAccountNameForDetail?.let { accName ->
+            getAccountItemForName(accName, accountItems, userEmail)
+        }
+    }
+
+    BackHandler(enabled = selectedAccountForDetail != null) {
+        selectedAccountNameForDetail = null
+    }
+
     // Persistent preferences & Supabase state
+    val includeCreditInAvailableBalance by AppPreferences.includeCreditInAvailableBalance.collectAsState()
+
     var customDisplayName by remember {
         mutableStateOf(getPreference("custom_display_name", ""))
     }
@@ -68,12 +160,15 @@ fun MainScreen(userEmail: String) {
         mutableStateOf(getPreference("principal_account", "Nequi"))
     }
 
-    var showAddTxDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var drawerState by remember { mutableStateOf<DesktopDrawerState>(DesktopDrawerState.None) }
+    var showAddTxDialog by rememberSaveable { mutableStateOf(false) }
     var selectedTxForEdit by remember { mutableStateOf<Transaction?>(null) }
-    var showAddScheduledPaymentDialog by remember { mutableStateOf(false) }
+    var showAddScheduledPaymentDialog by rememberSaveable { mutableStateOf(false) }
     var selectedPaymentForEdit by remember { mutableStateOf<ScheduledPayment?>(null) }
 
-    var showAddCdtDialog by remember { mutableStateOf(false) }
+    var showAddCdtDialog by rememberSaveable { mutableStateOf(false) }
     var selectedCdtForRedeem by remember { mutableStateOf<CdtItem?>(null) }
 
     val searchFocusRequester = remember { FocusRequester() }
@@ -83,41 +178,47 @@ fun MainScreen(userEmail: String) {
     val scheduledPayments by Backend.scheduledPayments.collectAsState()
     val allPockets by Backend.pockets.collectAsState()
     val allCdts by Backend.cdts.collectAsState()
+    val allCategories by Backend.categories.collectAsState()
 
     val (initialYear, initialMonth) = remember {
         parseYearMonth(todayDateString()) ?: Pair(2026, 3)
     }
-    var selectedYear by remember { mutableStateOf(initialYear) }
-    var selectedMonth by remember { mutableStateOf(initialMonth) }
+    var selectedYear by rememberSaveable { mutableStateOf(initialYear) }
+    var selectedMonth by rememberSaveable { mutableStateOf(initialMonth) }
 
     fun refreshFromSupabase() {
         if (userEmail.isBlank()) return
+        Backend.refreshAllDataAsync()
         scope.launch {
-            Backend.refreshAllData()
+            try {
+                val profile = Backend.getUserProfile(userEmail)
+                if (profile != null && profile.displayName.isNotBlank()) {
+                    customDisplayName = profile.displayName
+                    savePreference("custom_display_name", profile.displayName)
+                }
 
-            val profile = Backend.getUserProfile(userEmail)
-            if (profile != null && profile.displayName.isNotBlank()) {
-                customDisplayName = profile.displayName
-                savePreference("custom_display_name", profile.displayName)
+                val loadedAccounts = Backend.getAccounts(userEmail)
+                accountItems = loadedAccounts
+
+                val userAccountNames = loadedAccounts.map { it.name }
+                val historicalAccountNames = allTransactions.map { it.account.trim() }.filter { it.isNotBlank() }.distinct()
+                val combined = (userAccountNames + historicalAccountNames).distinct()
+
+                if (combined.isNotEmpty()) {
+                    activeAccounts = combined
+                    savePreference("active_accounts", combined.joinToString("|"))
+                }
+
+                val primaryName = loadedAccounts.firstOrNull { it.isPrimary }?.name
+                    ?: loadedAccounts.firstOrNull()?.name
+                    ?: "Nequi"
+                principalAccount = primaryName
+                savePreference("principal_account", primaryName)
+            } catch (e: Exception) {
+                if (e !is CancellationException) {
+                    println("Error loading local preferences in refreshFromSupabase: ${e.message}")
+                }
             }
-
-            val loadedAccounts = Backend.getAccounts(userEmail)
-            accountItems = loadedAccounts
-
-            val userAccountNames = loadedAccounts.map { it.name }
-            val historicalAccountNames = allTransactions.map { it.account.trim() }.filter { it.isNotBlank() }.distinct()
-            val combined = (userAccountNames + historicalAccountNames).distinct()
-
-            if (combined.isNotEmpty()) {
-                activeAccounts = combined
-                savePreference("active_accounts", combined.joinToString("|"))
-            }
-
-            val primaryName = loadedAccounts.firstOrNull { it.isPrimary }?.name
-                ?: loadedAccounts.firstOrNull()?.name
-                ?: "Nequi"
-            principalAccount = primaryName
-            savePreference("principal_account", primaryName)
         }
     }
 
@@ -144,8 +245,8 @@ fun MainScreen(userEmail: String) {
         }
     }
 
-    val financialSummary = remember(accountDetailStates, allCdts, monthTransactions) {
-        calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions)
+    val financialSummary = remember(accountDetailStates, allCdts, monthTransactions, includeCreditInAvailableBalance) {
+        calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions, includeCreditInAvailableBalance)
     }
 
     val totalExpenses = financialSummary.monthlyExpenses
@@ -245,10 +346,11 @@ fun MainScreen(userEmail: String) {
             .background(OLED_BG)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type == KeyEventType.KeyDown) {
-                    if ((keyEvent.isCtrlPressed || keyEvent.isMetaPressed) && keyEvent.key == Key.N) {
-                        selectedSection = "Finanzas"
-                        selectedTxForEdit = null
-                        try { amountFocusRequester.requestFocus() } catch (_: Exception) {}
+                    if (drawerState != DesktopDrawerState.None && keyEvent.key == Key.Escape) {
+                        drawerState = DesktopDrawerState.None
+                        true
+                    } else if ((keyEvent.isCtrlPressed || keyEvent.isMetaPressed) && keyEvent.key == Key.N) {
+                        drawerState = DesktopDrawerState.TransactionForm()
                         true
                     } else if ((keyEvent.isCtrlPressed || keyEvent.isMetaPressed) && keyEvent.key == Key.F) {
                         selectedSection = "Finanzas"
@@ -258,163 +360,316 @@ fun MainScreen(userEmail: String) {
                 } else false
             }
     ) {
-        val isDesktop = maxWidth >= 900.dp
+        val isWideScreen = maxWidth >= 720.dp
 
-        if (isDesktop) {
-            // Desktop Layout with 210.dp Sidebar
-            Row(modifier = Modifier.fillMaxSize()) {
-                DesktopSidebar(
-                    selectedSection = selectedSection,
-                    userEmail = userEmail,
-                    customDisplayName = customDisplayName,
-                    onSelectSection = {
-                        selectedAccountForDetail = null
-                        selectedSection = it
-                    },
-                    onNewMovementClick = {
-                        selectedAccountForDetail = null
-                        selectedSection = "Finanzas"
-                        selectedTxForEdit = null
-                        try { amountFocusRequester.requestFocus() } catch (_: Exception) {}
-                    },
-                    onNewScheduledPaymentClick = {
-                        showAddScheduledPaymentDialog = true
-                    },
-                    onSignOut = { scope.launch { Backend.signOut() } }
-                )
+        if (isWideScreen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .displayCutoutPadding()
+            ) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    DesktopSidebar(
+                        selectedSection = selectedSection,
+                        userEmail = userEmail,
+                        customDisplayName = customDisplayName,
+                        onSelectSection = {
+                            selectedAccountNameForDetail = null
+                            selectedSection = it
+                        },
+                        onNewMovementClick = {
+                            drawerState = DesktopDrawerState.TransactionForm()
+                        },
+                        onNewScheduledPaymentClick = {
+                            drawerState = DesktopDrawerState.ScheduledPaymentForm()
+                        },
+                        onNewDebtClick = {
+                            drawerState = DesktopDrawerState.DebtForm()
+                        },
+                        onSignOut = { scope.launch { Backend.signOut() } }
+                    )
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(20.dp)
-                ) {
-                    when (selectedSection) {
-                        "Inicio" -> {
-                            if (selectedAccountForDetail != null) {
-                                val currentDetailState = accountDetailStates.firstOrNull {
-                                    it.account.name.trim().equals(selectedAccountForDetail?.name?.trim(), ignoreCase = true)
-                                } ?: calculateAccountDetails(selectedAccountForDetail!!, allTransactions, selectedYear, selectedMonth)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(20.dp)
+                    ) {
+                        when (selectedSection) {
+                            "Inicio" -> {
+                                if (selectedAccountForDetail != null) {
+                                    val accDetail = selectedAccountForDetail
+                                    val currentDetailState = accountDetailStates.firstOrNull {
+                                        it.account.name.trim().equals(accDetail.name.trim(), ignoreCase = true)
+                                    } ?: calculateAccountDetails(accDetail, allTransactions, selectedYear, selectedMonth)
 
-                                AccountDetailScreen(
-                                    accountState = currentDetailState,
-                                    allTransactions = allTransactions,
-                                    monthTransactions = monthTransactions,
-                                    selectedYear = selectedYear,
-                                    selectedMonth = selectedMonth,
-                                    customDisplayName = customDisplayName,
-                                    onBack = { selectedAccountForDetail = null },
-                                    onPrevMonth = { handlePrevMonth() },
-                                    onNextMonth = { handleNextMonth() },
-                                    onEditTx = { tx ->
-                                        selectedSection = "Finanzas"
-                                        selectedTxForEdit = tx
-                                    },
-                                    onAddTxForAccount = { _ ->
-                                        showAddTxDialog = true
-                                    },
-                                    onAddPocket = { pocket ->
-                                        scope.launch { Backend.addPocket(pocket) }
-                                    },
-                                    onUpdatePocket = { pocket ->
-                                        scope.launch { Backend.updatePocket(pocket) }
-                                    },
-                                    onDeletePocket = { pocketId ->
-                                        scope.launch { Backend.deletePocket(pocketId) }
-                                    },
-                                    onTransferPocket = { pocket, amount, toPocket ->
-                                        scope.launch {
-                                            Backend.transferBetweenAccountAndPocket(
-                                                userEmail = userEmail,
-                                                accountName = currentDetailState.account.name,
-                                                pocket = pocket,
-                                                amount = amount,
-                                                toPocket = toPocket
-                                            )
+                                    AccountDetailScreen(
+                                        accountState = currentDetailState,
+                                        allTransactions = allTransactions,
+                                        monthTransactions = monthTransactions,
+                                        selectedYear = selectedYear,
+                                        selectedMonth = selectedMonth,
+                                        customDisplayName = customDisplayName,
+                                        onBack = { selectedAccountNameForDetail = null },
+                                        onPrevMonth = { handlePrevMonth() },
+                                        onNextMonth = { handleNextMonth() },
+                                        onEditTx = { tx ->
+                                            drawerState = DesktopDrawerState.TransactionForm(transactionToEdit = tx)
+                                        },
+                                        onAddTxForAccount = { accName ->
+                                            drawerState = DesktopDrawerState.TransactionForm(lockedAccountName = accName)
+                                        },
+                                        onAbonoClick = { creditAccount, usedCredit ->
+                                            drawerState = DesktopDrawerState.CreditCardPaymentForm(creditAccount = creditAccount, usedCredit = usedCredit)
+                                        },
+                                        onAddPocket = { pocket ->
+                                            scope.launch { Backend.addPocket(pocket) }
+                                        },
+                                        onUpdatePocket = { pocket ->
+                                            scope.launch { Backend.updatePocket(pocket) }
+                                        },
+                                        onDeletePocket = { pocketId ->
+                                            scope.launch { Backend.deletePocket(pocketId) }
+                                        },
+                                        onTransferPocket = { pocket, amount, toPocket ->
+                                            scope.launch {
+                                                Backend.transferBetweenAccountAndPocket(
+                                                    userEmail = userEmail,
+                                                    accountName = accDetail.name,
+                                                    pocket = pocket,
+                                                    amount = amount,
+                                                    toPocket = toPocket
+                                                )
+                                            }
+                                        },
+                                        allCdts = allCdts,
+                                        onAddCdt = { cdt, deduct ->
+                                            scope.launch {
+                                                try {
+                                                    Backend.addCdt(cdt, deduct)
+                                                } catch (e: Exception) {
+                                                    snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al crear el CDT"))
+                                                }
+                                            }
+                                        },
+                                        onRedeemCdt = { cdt, finalAmt ->
+                                            scope.launch {
+                                                try {
+                                                    Backend.redeemCdt(cdt, finalAmt)
+                                                } catch (e: Exception) {
+                                                    snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al redimir el CDT"))
+                                                }
+                                            }
+                                        },
+                                        onDeleteCdt = { cdtId -> scope.launch { Backend.deleteCdt(cdtId) } }
+                                    )
+                                } else {
+                                    InicioSectionDesktop(
+                                        userEmail = userEmail,
+                                        customDisplayName = customDisplayName,
+                                        activeAccounts = activeAccounts,
+                                        principalAccount = principalAccount,
+                                        selectedYear = selectedYear,
+                                        selectedMonth = selectedMonth,
+                                        balance = netBalance,
+                                        totalIncome = totalIncome,
+                                        totalExpenses = totalExpenses,
+                                        accountDetailStates = accountDetailStates,
+                                        monthTransactions = monthTransactions,
+                                        allTransactions = allTransactions,
+                                        scheduledPayments = scheduledPayments,
+                                        onPrevMonth = { handlePrevMonth() },
+                                        onNextMonth = { handleNextMonth() },
+                                        onCopyFixed = { copyFixedFromPreviousMonth() },
+                                        onOpenAddTx = {
+                                            drawerState = DesktopDrawerState.TransactionForm()
+                                        },
+                                        onNavigateToFinanzas = { selectedSection = "Finanzas" },
+                                        onSelectAccount = { accItem -> selectedAccountNameForDetail = accItem.name },
+                                        allCdts = allCdts,
+                                        onRedeemCdt = { cdt -> selectedCdtForRedeem = cdt },
+                                        onDeleteCdt = { cdtId -> scope.launch { Backend.deleteCdt(cdtId) } },
+                                        onOpenAddCdt = { showAddCdtDialog = true },
+                                        includeCreditInAvailableBalance = includeCreditInAvailableBalance,
+                                        onEditTx = { tx ->
+                                            drawerState = DesktopDrawerState.TransactionForm(transactionToEdit = tx)
                                         }
-                                    },
-                                    allCdts = allCdts,
-                                    onAddCdt = { cdt, deduct -> scope.launch { Backend.addCdt(cdt, deduct) } },
-                                    onRedeemCdt = { cdt, finalAmt -> scope.launch { Backend.redeemCdt(cdt, finalAmt) } },
-                                    onDeleteCdt = { cdtId -> scope.launch { Backend.deleteCdt(cdtId) } }
-                                )
-                            } else {
-                                InicioSectionDesktop(
-                                    userEmail = userEmail,
-                                    customDisplayName = customDisplayName,
-                                    activeAccounts = activeAccounts,
-                                    principalAccount = principalAccount,
-                                    selectedYear = selectedYear,
-                                    selectedMonth = selectedMonth,
-                                    balance = netBalance,
-                                    totalIncome = totalIncome,
-                                    totalExpenses = totalExpenses,
-                                    accountDetailStates = accountDetailStates,
-                                    monthTransactions = monthTransactions,
-                                    allTransactions = allTransactions,
-                                    scheduledPayments = scheduledPayments,
-                                    onPrevMonth = { handlePrevMonth() },
-                                    onNextMonth = { handleNextMonth() },
-                                    onCopyFixed = { copyFixedFromPreviousMonth() },
-                                    onOpenAddTx = {
-                                        selectedSection = "Finanzas"
-                                        selectedTxForEdit = null
-                                    },
-                                    onNavigateToFinanzas = { selectedSection = "Finanzas" },
-                                    onSelectAccount = { accItem -> selectedAccountForDetail = accItem },
-                                    allCdts = allCdts,
-                                    onRedeemCdt = { cdt -> selectedCdtForRedeem = cdt },
-                                    onDeleteCdt = { cdtId -> scope.launch { Backend.deleteCdt(cdtId) } },
-                                    onOpenAddCdt = { showAddCdtDialog = true }
-                                )
+                                    )
+                                }
                             }
+                            "Finanzas" -> FinanzasSectionDesktop(
+                                customDisplayName = customDisplayName,
+                                activeAccounts = activeAccounts,
+                                principalAccount = principalAccount,
+                                allTransactions = allTransactions,
+                                monthTransactions = monthTransactions,
+                                scheduledPayments = scheduledPayments,
+                                accountDetailStates = accountDetailStates,
+                                selectedYear = selectedYear,
+                                selectedMonth = selectedMonth,
+                                selectedTxForEdit = selectedTxForEdit,
+                                onSelectTxForEdit = { tx ->
+                                    if (tx != null) {
+                                        drawerState = DesktopDrawerState.TransactionForm(transactionToEdit = tx)
+                                    }
+                                },
+                                onNewScheduledPaymentClick = {
+                                    drawerState = DesktopDrawerState.ScheduledPaymentForm()
+                                },
+                                onEditScheduledPayment = { payment ->
+                                    drawerState = DesktopDrawerState.ScheduledPaymentForm(paymentToEdit = payment)
+                                },
+                                onDeleteScheduledPayment = { payment -> scope.launch { payment.id?.let { Backend.deleteScheduledPayment(it) } } },
+                                searchFocusRequester = searchFocusRequester,
+                                amountFocusRequester = amountFocusRequester,
+                                onPrevMonth = { handlePrevMonth() },
+                                onNextMonth = { handleNextMonth() }
+                            )
+                            "Calendario" -> CalendarioSectionDesktop(
+                                monthTransactions = monthTransactions,
+                                selectedYear = selectedYear,
+                                selectedMonth = selectedMonth,
+                                onPrevMonth = { handlePrevMonth() },
+                                onNextMonth = { handleNextMonth() }
+                            )
+                            "Ajustes" -> AjustesSectionDesktop(
+                                userEmail = userEmail,
+                                customDisplayName = customDisplayName,
+                                activeAccounts = activeAccounts,
+                                accountItems = accountItems,
+                                principalAccount = principalAccount,
+                                monthTransactions = monthTransactions,
+                                selectedYear = selectedYear,
+                                selectedMonth = selectedMonth,
+                                accountStates = accountDetailStates,
+                                allCdts = allCdts,
+                                allTransactions = allTransactions,
+                                includeCreditInAvailableBalance = includeCreditInAvailableBalance,
+                                onToggleIncludeCreditInAvailableBalance = { AppPreferences.setIncludeCreditInAvailableBalance(it) },
+                                categoriesList = allCategories,
+                                onAddCategory = { name, type -> scope.launch { Backend.addCategory(name, type) } },
+                                onUpdateCategory = { id, newName, type -> scope.launch { Backend.updateCategory(id, newName, type) } },
+                                onDeleteCategory = { id -> scope.launch { Backend.deleteCategory(id) } },
+                                onUpdateDisplayName = { updateCustomDisplayName(it) },
+                                onAddAccount = { name, type, creditLimit, initialBalance, balanceStartDate ->
+                                    handleAddAccount(name, type, creditLimit, initialBalance, balanceStartDate)
+                                },
+                                onUpdateAccount = { handleUpdateAccount(it) },
+                                onDeleteAccount = { handleDeleteAccount(it) },
+                                onSetPrincipalAccount = { handleSetPrincipalAccount(it) }
+                            )
                         }
-                        "Finanzas" -> FinanzasSectionDesktop(
-                            customDisplayName = customDisplayName,
-                            activeAccounts = activeAccounts,
-                            principalAccount = principalAccount,
-                            allTransactions = allTransactions,
-                            monthTransactions = monthTransactions,
-                            scheduledPayments = scheduledPayments,
-                            selectedYear = selectedYear,
-                            selectedMonth = selectedMonth,
-                            selectedTxForEdit = selectedTxForEdit,
-                            onSelectTxForEdit = { selectedTxForEdit = it },
-                            onNewScheduledPaymentClick = { showAddScheduledPaymentDialog = true },
-                            onEditScheduledPayment = { selectedPaymentForEdit = it },
-                            onDeleteScheduledPayment = { payment -> scope.launch { payment.id?.let { Backend.deleteScheduledPayment(it) } } },
-                            searchFocusRequester = searchFocusRequester,
-                            amountFocusRequester = amountFocusRequester,
-                            onPrevMonth = { handlePrevMonth() },
-                            onNextMonth = { handleNextMonth() }
-                        )
-                        "Calendario" -> CalendarioSectionDesktop(
-                            monthTransactions = monthTransactions,
-                            selectedYear = selectedYear,
-                            selectedMonth = selectedMonth,
-                            onPrevMonth = { handlePrevMonth() },
-                            onNextMonth = { handleNextMonth() }
-                        )
-                        "Ajustes" -> AjustesSectionDesktop(
-                            userEmail = userEmail,
-                            customDisplayName = customDisplayName,
-                            activeAccounts = activeAccounts,
-                            accountItems = accountItems,
-                            principalAccount = principalAccount,
-                            monthTransactions = monthTransactions,
-                            selectedYear = selectedYear,
-                            selectedMonth = selectedMonth,
-                            accountStates = accountDetailStates,
-                            allCdts = allCdts,
-                            allTransactions = allTransactions,
-                            onUpdateDisplayName = { updateCustomDisplayName(it) },
-                            onAddAccount = { name, type, creditLimit, initialBalance, balanceStartDate ->
-                                handleAddAccount(name, type, creditLimit, initialBalance, balanceStartDate)
-                            },
-                            onUpdateAccount = { handleUpdateAccount(it) },
-                            onDeleteAccount = { handleDeleteAccount(it) },
-                            onSetPrincipalAccount = { handleSetPrincipalAccount(it) }
-                        )
+                    }
+                }
+
+                DesktopSideDrawer(
+                    visible = drawerState != DesktopDrawerState.None,
+                    onDismiss = { drawerState = DesktopDrawerState.None }
+                ) {
+                    when (val state = drawerState) {
+                        is DesktopDrawerState.TransactionForm -> {
+                            TransactionSidePanelForm(
+                                transactionToEdit = state.transactionToEdit,
+                                activeAccounts = activeAccounts,
+                                principalAccount = principalAccount,
+                                amountFocusRequester = amountFocusRequester,
+                                onCancelEdit = { drawerState = DesktopDrawerState.None },
+                                onSave = { tx ->
+                                    scope.launch {
+                                        try {
+                                            if (tx.id != null) Backend.updateTransaction(tx)
+                                            else Backend.addTransaction(tx)
+                                        } catch (e: Exception) {
+                                            snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al guardar el movimiento"))
+                                        }
+                                    }
+                                    drawerState = DesktopDrawerState.None
+                                },
+                                onDelete = { txToDelete ->
+                                    scope.launch { txToDelete.id?.let { Backend.deleteTransaction(it) } }
+                                    drawerState = DesktopDrawerState.None
+                                }
+                            )
+                        }
+                        is DesktopDrawerState.ScheduledPaymentForm -> {
+                            ScheduledPaymentSidePanelForm(
+                                paymentToEdit = state.paymentToEdit,
+                                activeAccounts = activeAccounts,
+                                principalAccount = principalAccount,
+                                onCancel = { drawerState = DesktopDrawerState.None },
+                                onSave = { payment ->
+                                    scope.launch {
+                                        try {
+                                            if (payment.id != null) Backend.updateScheduledPayment(payment)
+                                            else Backend.addScheduledPayment(payment)
+                                        } catch (e: Exception) {
+                                            snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al guardar el pago programado"))
+                                        }
+                                    }
+                                    drawerState = DesktopDrawerState.None
+                                },
+                                onDelete = { paymentToDelete ->
+                                    scope.launch { paymentToDelete.id?.let { Backend.deleteScheduledPayment(it) } }
+                                    drawerState = DesktopDrawerState.None
+                                }
+                            )
+                        }
+                        is DesktopDrawerState.DebtForm -> {
+                            PersonalDebtSidePanelForm(
+                                debtToEdit = state.debtToEdit,
+                                onCancel = { drawerState = DesktopDrawerState.None },
+                                onSave = { debt ->
+                                    scope.launch {
+                                        try {
+                                            if (debt.id != null) Backend.updatePersonalDebt(debt)
+                                            else Backend.addPersonalDebt(debt)
+                                        } catch (e: Exception) {
+                                            snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al guardar la deuda"))
+                                        }
+                                    }
+                                    drawerState = DesktopDrawerState.None
+                                },
+                                onDelete = { debtToDelete ->
+                                    scope.launch { debtToDelete.id?.let { Backend.deletePersonalDebt(it) } }
+                                    drawerState = DesktopDrawerState.None
+                                }
+                            )
+                        }
+                        is DesktopDrawerState.CreditCardPaymentForm -> {
+                            val debitAccountNames = remember(activeAccounts, accountItems) {
+                                val debitList = accountItems.filter { !it.isCredit }.map { it.name }
+                                if (debitList.isEmpty()) listOf("Lulo", "Nequi", "Efectivo") else debitList
+                            }
+
+                            CreditCardAbonoSidePanelForm(
+                                creditAccountName = state.creditAccount.name,
+                                usedCredit = state.usedCredit,
+                                debitAccounts = debitAccountNames,
+                                onCancel = { drawerState = DesktopDrawerState.None },
+                                onSaveAbono = { fromAccount, amount, date ->
+                                    val abonoTx = Transaction(
+                                        description = "Abono a ${state.creditAccount.name}",
+                                        amount = amount,
+                                        category = "Pago Tarjeta",
+                                        type = "TRANSFER",
+                                        account = fromAccount,
+                                        destinationAccount = state.creditAccount.name,
+                                        date = date
+                                    )
+                                    scope.launch {
+                                        try {
+                                            Backend.addTransaction(abonoTx)
+                                        } catch (e: Exception) {
+                                            snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al guardar el abono"))
+                                        }
+                                    }
+                                    drawerState = DesktopDrawerState.None
+                                }
+                            )
+                        }
+                        DesktopDrawerState.None -> {}
                     }
                 }
             }
@@ -422,6 +677,7 @@ fun MainScreen(userEmail: String) {
             // Mobile Layout
             Scaffold(
                 containerColor = OLED_BG,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     NavigationBar(
                         containerColor = OLED_NAV_BG,
@@ -431,7 +687,7 @@ fun MainScreen(userEmail: String) {
                         NavigationBarItem(
                             selected = selectedSection == "Inicio",
                             onClick = {
-                                selectedAccountForDetail = null
+                                selectedAccountNameForDetail = null
                                 selectedSection = "Inicio"
                             },
                             icon = { Icon(HomeIcon, contentDescription = "Inicio", tint = if (selectedSection == "Inicio") OLED_TEXT_PRIMARY else OLED_NAV_INACTIVE) },
@@ -447,7 +703,7 @@ fun MainScreen(userEmail: String) {
                         NavigationBarItem(
                             selected = selectedSection == "Finanzas",
                             onClick = {
-                                selectedAccountForDetail = null
+                                selectedAccountNameForDetail = null
                                 selectedSection = "Finanzas"
                             },
                             icon = { Icon(WalletIcon, contentDescription = "Finanzas", tint = if (selectedSection == "Finanzas") OLED_TEXT_PRIMARY else OLED_NAV_INACTIVE) },
@@ -463,7 +719,7 @@ fun MainScreen(userEmail: String) {
                         NavigationBarItem(
                             selected = selectedSection == "Calendario",
                             onClick = {
-                                selectedAccountForDetail = null
+                                selectedAccountNameForDetail = null
                                 selectedSection = "Calendario"
                             },
                             icon = { Icon(CalendarIcon, contentDescription = "Calendario", tint = if (selectedSection == "Calendario") OLED_TEXT_PRIMARY else OLED_NAV_INACTIVE) },
@@ -479,7 +735,7 @@ fun MainScreen(userEmail: String) {
                         NavigationBarItem(
                             selected = selectedSection == "Ajustes",
                             onClick = {
-                                selectedAccountForDetail = null
+                                selectedAccountNameForDetail = null
                                 selectedSection = "Ajustes"
                             },
                             icon = { Icon(SettingsIcon, contentDescription = "Ajustes", tint = if (selectedSection == "Ajustes") OLED_TEXT_PRIMARY else OLED_NAV_INACTIVE) },
@@ -506,9 +762,10 @@ fun MainScreen(userEmail: String) {
                         )
                 ) {
                     if (selectedAccountForDetail != null) {
+                        val accDetail = selectedAccountForDetail!!
                         val currentDetailState = accountDetailStates.firstOrNull {
-                            it.account.name.trim().equals(selectedAccountForDetail?.name?.trim(), ignoreCase = true)
-                        } ?: calculateAccountDetails(selectedAccountForDetail!!, allTransactions, selectedYear, selectedMonth)
+                            it.account.name.trim().equals(accDetail.name.trim(), ignoreCase = true)
+                        } ?: calculateAccountDetails(accDetail, allTransactions, selectedYear, selectedMonth)
 
                         AccountDetailScreen(
                             accountState = currentDetailState,
@@ -517,7 +774,7 @@ fun MainScreen(userEmail: String) {
                             selectedYear = selectedYear,
                             selectedMonth = selectedMonth,
                             customDisplayName = customDisplayName,
-                            onBack = { selectedAccountForDetail = null },
+                            onBack = { selectedAccountNameForDetail = null },
                             onPrevMonth = { handlePrevMonth() },
                             onNextMonth = { handleNextMonth() },
                             onEditTx = { tx ->
@@ -539,7 +796,7 @@ fun MainScreen(userEmail: String) {
                                 scope.launch {
                                     Backend.transferBetweenAccountAndPocket(
                                         userEmail = userEmail,
-                                        accountName = currentDetailState.account.name,
+                                        accountName = accDetail.name,
                                         pocket = pocket,
                                         amount = amount,
                                         toPocket = toPocket
@@ -547,8 +804,24 @@ fun MainScreen(userEmail: String) {
                                 }
                             },
                             allCdts = allCdts,
-                            onAddCdt = { cdt, deduct -> scope.launch { Backend.addCdt(cdt, deduct) } },
-                            onRedeemCdt = { cdt, finalAmt -> scope.launch { Backend.redeemCdt(cdt, finalAmt) } },
+                            onAddCdt = { cdt, deduct ->
+                                scope.launch {
+                                    try {
+                                        Backend.addCdt(cdt, deduct)
+                                    } catch (e: Exception) {
+                                        snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al crear el CDT"))
+                                    }
+                                }
+                            },
+                            onRedeemCdt = { cdt, finalAmt ->
+                                scope.launch {
+                                    try {
+                                        Backend.redeemCdt(cdt, finalAmt)
+                                    } catch (e: Exception) {
+                                        snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al redimir el CDT"))
+                                    }
+                                }
+                            },
                             onDeleteCdt = { cdtId -> scope.launch { Backend.deleteCdt(cdtId) } }
                         )
                     } else {
@@ -572,11 +845,13 @@ fun MainScreen(userEmail: String) {
                                 onCopyFixed = { copyFixedFromPreviousMonth() },
                                 onOpenAddTx = { showAddTxDialog = true },
                                 onNavigateToFinanzas = { selectedSection = "Finanzas" },
-                                onSelectAccount = { accItem -> selectedAccountForDetail = accItem },
+                                onSelectAccount = { accItem -> selectedAccountNameForDetail = accItem.name },
                                 allCdts = allCdts,
                                 onRedeemCdt = { cdt -> selectedCdtForRedeem = cdt },
                                 onDeleteCdt = { cdtId -> scope.launch { Backend.deleteCdt(cdtId) } },
-                                onOpenAddCdt = { showAddCdtDialog = true }
+                                onOpenAddCdt = { showAddCdtDialog = true },
+                                includeCreditInAvailableBalance = includeCreditInAvailableBalance,
+                                onEditTx = { tx -> selectedTxForEdit = tx }
                             )
                             "Finanzas" -> FinanzasSectionMobile(
                                 customDisplayName = customDisplayName,
@@ -585,6 +860,7 @@ fun MainScreen(userEmail: String) {
                                 allTransactions = allTransactions,
                                 monthTransactions = monthTransactions,
                                 scheduledPayments = scheduledPayments,
+                                accountDetailStates = accountDetailStates,
                                 selectedYear = selectedYear,
                                 selectedMonth = selectedMonth,
                                 onNewScheduledPaymentClick = { showAddScheduledPaymentDialog = true },
@@ -612,6 +888,12 @@ fun MainScreen(userEmail: String) {
                                 accountStates = accountDetailStates,
                                 allCdts = allCdts,
                                 allTransactions = allTransactions,
+                                includeCreditInAvailableBalance = includeCreditInAvailableBalance,
+                                onToggleIncludeCreditInAvailableBalance = { AppPreferences.setIncludeCreditInAvailableBalance(it) },
+                                categoriesList = allCategories,
+                                onAddCategory = { name, type -> scope.launch { Backend.addCategory(name, type) } },
+                                onUpdateCategory = { id, newName, type -> scope.launch { Backend.updateCategory(id, newName, type) } },
+                                onDeleteCategory = { id -> scope.launch { Backend.deleteCategory(id) } },
                                 onUpdateDisplayName = { updateCustomDisplayName(it) },
                                 onAddAccount = { name, type, creditLimit, initialBalance, balanceStartDate ->
                                     handleAddAccount(name, type, creditLimit, initialBalance, balanceStartDate)
@@ -634,8 +916,39 @@ fun MainScreen(userEmail: String) {
             principalAccount = principalAccount,
             onDismiss = { showAddTxDialog = false },
             onSave = { tx ->
-                scope.launch { Backend.addTransaction(tx) }
+                scope.launch {
+                    try {
+                        Backend.addTransaction(tx)
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al guardar el movimiento"))
+                    }
+                }
                 showAddTxDialog = false
+            }
+        )
+    }
+
+    if (selectedTxForEdit != null) {
+        TransactionFormDialog(
+            transactionToEdit = selectedTxForEdit,
+            activeAccounts = activeAccounts,
+            principalAccount = principalAccount,
+            onDismiss = { selectedTxForEdit = null },
+            onSave = { tx ->
+                scope.launch {
+                    try {
+                        Backend.updateTransaction(tx)
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al actualizar la transacción"))
+                    }
+                }
+                selectedTxForEdit = null
+            },
+            onDelete = { txToDelete ->
+                scope.launch {
+                    txToDelete.id?.let { Backend.deleteTransaction(it) }
+                }
+                selectedTxForEdit = null
             }
         )
     }
@@ -676,19 +989,31 @@ fun MainScreen(userEmail: String) {
             defaultAccount = "Lulo",
             onDismiss = { showAddCdtDialog = false },
             onSave = { cdt, deduct ->
-                scope.launch { Backend.addCdt(cdt, deduct) }
+                scope.launch {
+                    try {
+                        Backend.addCdt(cdt, deduct)
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al crear el CDT"))
+                    }
+                }
                 showAddCdtDialog = false
             }
         )
     }
 
-    if (selectedCdtForRedeem != null) {
+    selectedCdtForRedeem?.let { cdtToRedeem ->
         RedeemCdtDialog(
-            cdt = selectedCdtForRedeem!!,
+            cdt = cdtToRedeem,
             onDismiss = { selectedCdtForRedeem = null },
             onConfirmRedeem = { finalAmt ->
-                scope.launch { Backend.redeemCdt(selectedCdtForRedeem!!, finalAmt) }
                 selectedCdtForRedeem = null
+                scope.launch {
+                    try {
+                        Backend.redeemCdt(cdtToRedeem, finalAmt)
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar(e.toCleanErrorMessage("Error al redimir el CDT"))
+                    }
+                }
             }
         )
     }

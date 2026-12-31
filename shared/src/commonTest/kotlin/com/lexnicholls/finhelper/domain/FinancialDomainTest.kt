@@ -33,9 +33,9 @@ class FinancialDomainTest {
 
         val state = calculateAccountDetails(account, txs, 2026, 3, pockets)
 
-        assertEquals(1300.0, state.accumulatedBalance) // 1000 + 500 - 200 = 1300
+        assertEquals(800.0, state.accumulatedBalance)  // (1000 + 500 - 200) - 500 = 800 free balance
         assertEquals(500.0, state.pocketsTotal)        // 300 + 200 = 500
-        assertEquals(1800.0, state.totalWithPockets)   // 1300 + 500 = 1800
+        assertEquals(1300.0, state.totalWithPockets)   // 800 + 500 = 1300 total account balance
         assertEquals(500.0, state.monthlyIncome)
         assertEquals(200.0, state.monthlyExpenses)
     }
@@ -59,12 +59,25 @@ class FinancialDomainTest {
             Transaction(amount = 300.0, type = "EXPENSE", date = "2026-03-02")
         )
 
+<<<<<<< Updated upstream
         val summary = calculateFinancialSummary(
             accountStates = listOf(debitState),
+=======
+        val creditAcc = AccountItem(id = 2L, ownerEmail = "a@b.com", name = "Visa", type = "CREDIT", creditLimit = 2000.0)
+        val creditState = calculateAccountDetails(
+            creditAcc,
+            listOf(Transaction(amount = 500.0, type = "EXPENSE", account = "Visa", date = "2026-03-01")),
+            2026, 3
+        )
+
+        val summaryDefault = calculateFinancialSummary(
+            accountStates = listOf(debitState, creditState),
+>>>>>>> Stashed changes
             cdts = cdts,
             monthTransactions = monthTxs
         )
 
+<<<<<<< Updated upstream
         assertEquals(1000.0, summary.liquidBalance)
         assertEquals(200.0, summary.totalPockets)
         assertEquals(500.0, summary.totalCdtsInvested)
@@ -72,6 +85,26 @@ class FinancialDomainTest {
         assertEquals(1000.0, summary.monthlyIncome)
         assertEquals(300.0, summary.monthlyExpenses)
         assertEquals(700.0, summary.monthlyNetFlow)
+=======
+        assertEquals(800.0, summaryDefault.liquidBalance)
+        assertEquals(200.0, summaryDefault.totalPockets)
+        assertEquals(500.0, summaryDefault.totalCdtsInvested)
+        assertEquals(500.0, summaryDefault.totalUsedCredit)
+        assertEquals(1500.0, creditState.availableCredit)
+        assertEquals(1000.0, summaryDefault.totalNetWorth) // (800 + 200 + 500) - 500 = 1000
+        assertEquals(800.0, summaryDefault.freeAvailableBalance) // debit liquid balance only by default
+        assertEquals(1000.0, summaryDefault.monthlyIncome)
+        assertEquals(300.0, summaryDefault.monthlyExpenses)
+        assertEquals(700.0, summaryDefault.monthlyNetFlow)
+
+        val summaryWithCredit = calculateFinancialSummary(
+            accountStates = listOf(debitState, creditState),
+            cdts = cdts,
+            monthTransactions = monthTxs,
+            includeCreditInAvailableBalance = true
+        )
+        assertEquals(2300.0, summaryWithCredit.freeAvailableBalance) // (1000 - 200) + 1500 = 2300
+>>>>>>> Stashed changes
     }
 
     @Test

@@ -29,6 +29,15 @@ actual fun getPreference(key: String, defaultValue: String): String {
     return preferences.get(key, defaultValue)
 }
 
+actual fun savePreference(key: String, value: Boolean) {
+    preferences.putBoolean(key, value)
+    preferences.flush()
+}
+
+actual fun getPreference(key: String, defaultValue: Boolean): Boolean {
+    return preferences.getBoolean(key, defaultValue)
+}
+
 actual fun zipBytes(entries: Map<String, ByteArray>): ByteArray {
     val baos = java.io.ByteArrayOutputStream()
     val zos = java.util.zip.ZipOutputStream(baos)

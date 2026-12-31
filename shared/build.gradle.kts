@@ -3,6 +3,8 @@ import java.util.Properties
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
@@ -14,6 +16,36 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinSerialization)
+}
+
+abstract class GenerateBuildInfoTask : DefaultTask() {
+    @get:Input
+    abstract val versionName: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val version = versionName.get()
+        val destinationDir = outputDir.get().asFile.resolve("com/lexnicholls/finhelper/util")
+        destinationDir.mkdirs()
+        val infoFile = destinationDir.resolve("AppBuildInfo.kt")
+        infoFile.writeText(
+            """
+            package com.lexnicholls.finhelper.util
+
+            object AppBuildInfo {
+                const val VERSION_NAME = "$version"
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
+val generateBuildInfo = tasks.register("generateBuildInfo", GenerateBuildInfoTask::class.java) {
+    versionName.set(project.property("finhelper.version") as String)
+    outputDir.set(layout.buildDirectory.dir("generated/source/buildInfo/commonMain/kotlin"))
 }
 
 kotlin {
@@ -47,6 +79,7 @@ kotlin {
         }
         commonMain {
             kotlin.srcDir(layout.buildDirectory.dir("generated/supabaseConfig/kotlin"))
+            kotlin.srcDir(generateBuildInfo)
             dependencies {
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)
@@ -134,8 +167,9 @@ val generateSupabaseConfig = tasks.register("generateSupabaseConfig", GenerateSu
 
 tasks.configureEach {
     if (name.startsWith("compile") || name.startsWith("generate") || name.startsWith("sourcesJar")) {
-        if (name != "generateSupabaseConfig") {
+        if (name != "generateSupabaseConfig" && name != "generateBuildInfo") {
             dependsOn(generateSupabaseConfig)
+            dependsOn(generateBuildInfo)
         }
     }
 }

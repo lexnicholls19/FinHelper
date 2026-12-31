@@ -4,12 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -17,7 +19,9 @@ import com.lexnicholls.finhelper.AccountItem
 import com.lexnicholls.finhelper.CdtItem
 import com.lexnicholls.finhelper.CopyIcon
 import com.lexnicholls.finhelper.LightbulbIcon
+import com.lexnicholls.finhelper.PlusIcon
 import com.lexnicholls.finhelper.ScheduledPayment
+import com.lexnicholls.finhelper.AppPreferences
 import com.lexnicholls.finhelper.Transaction
 import com.lexnicholls.finhelper.domain.AccountDetailState
 import com.lexnicholls.finhelper.domain.calculateFinancialSummary
@@ -52,7 +56,9 @@ fun InicioSectionDesktop(
     allCdts: List<CdtItem> = emptyList(),
     onRedeemCdt: (CdtItem) -> Unit = {},
     onDeleteCdt: (Long) -> Unit = {},
-    onOpenAddCdt: () -> Unit = {}
+    onOpenAddCdt: () -> Unit = {},
+    includeCreditInAvailableBalance: Boolean = AppPreferences.getIncludeCreditInAvailableBalance(),
+    onEditTx: ((Transaction) -> Unit)? = null
 ) {
     val upcomingPayment = remember(scheduledPayments) {
         scheduledPayments.firstOrNull { p ->
@@ -60,8 +66,8 @@ fun InicioSectionDesktop(
             isSoon
         }
     }
-    val summary = remember(accountDetailStates, allCdts, monthTransactions) {
-        calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions)
+    val summary = remember(accountDetailStates, allCdts, monthTransactions, includeCreditInAvailableBalance) {
+        calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions, includeCreditInAvailableBalance)
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -162,6 +168,14 @@ fun InicioSectionDesktop(
                 onSelectAccount = onSelectAccount
             )
 
+            // 3.25. Recent Transactions
+            RecentTransactionsCard(
+                monthTransactions = monthTransactions,
+                customDisplayName = customDisplayName,
+                onNavigateToFinanzas = onNavigateToFinanzas,
+                onEditTx = onEditTx
+            )
+
             // 3.5. CDTs Summary Card
             CdtsSummaryCard(
                 cdts = allCdts,
@@ -184,11 +198,6 @@ fun InicioSectionDesktop(
                         allTransactions = allTransactions,
                         currentYear = selectedYear,
                         currentMonth = selectedMonth
-                    )
-                    RecentTransactionsCard(
-                        monthTransactions = monthTransactions,
-                        customDisplayName = customDisplayName,
-                        onNavigateToFinanzas = onNavigateToFinanzas
                     )
                 }
 
@@ -255,9 +264,10 @@ fun InicioSectionMobile(
     allCdts: List<CdtItem> = emptyList(),
     onRedeemCdt: (CdtItem) -> Unit = {},
     onDeleteCdt: (Long) -> Unit = {},
-    onOpenAddCdt: () -> Unit = {}
+    onOpenAddCdt: () -> Unit = {},
+    includeCreditInAvailableBalance: Boolean = AppPreferences.getIncludeCreditInAvailableBalance(),
+    onEditTx: ((Transaction) -> Unit)? = null
 ) {
-    val isAutoListenerActive = isNotificationListenerEnabled()
     val upcomingPayment = remember(scheduledPayments) {
         scheduledPayments.firstOrNull { p ->
             val (isSoon, _) = isDueSoon(p.dueDate)
@@ -284,6 +294,7 @@ fun InicioSectionMobile(
             )
 
             if (!isDesktopPlatform()) {
+<<<<<<< Updated upstream
                 if (isAutoListenerActive) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(OLED_GREEN))
@@ -295,6 +306,35 @@ fun InicioSectionMobile(
                             Icon(LightbulbIcon, contentDescription = null, tint = OLED_AMBER, modifier = Modifier.size(14.dp))
                             Text("Activar auto-registro", color = OLED_AMBER, fontSize = 11.sp)
                         }
+=======
+                Button(
+                    onClick = onOpenAddTx,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF22C55E),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.heightIn(min = 32.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = PlusIcon,
+                            contentDescription = "Nuevo Movimiento",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Movimiento",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+>>>>>>> Stashed changes
                     }
                 }
             }
@@ -307,8 +347,8 @@ fun InicioSectionMobile(
             onNext = onNextMonth
         )
 
-        val summary = remember(accountDetailStates, allCdts, monthTransactions) {
-            calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions)
+        val summary = remember(accountDetailStates, allCdts, monthTransactions, includeCreditInAvailableBalance) {
+            calculateFinancialSummary(accountDetailStates, allCdts, monthTransactions, includeCreditInAvailableBalance)
         }
 
         SummaryCard(summary)
@@ -332,6 +372,13 @@ fun InicioSectionMobile(
             accountDetailStates = accountDetailStates,
             principalAccount = principalAccount,
             onSelectAccount = onSelectAccount
+        )
+
+        RecentTransactionsCard(
+            monthTransactions = monthTransactions,
+            customDisplayName = customDisplayName,
+            onNavigateToFinanzas = onNavigateToFinanzas,
+            onEditTx = onEditTx
         )
 
         CdtsSummaryCard(
@@ -367,12 +414,6 @@ fun InicioSectionMobile(
             allTransactions = allTransactions,
             currentYear = selectedYear,
             currentMonth = selectedMonth
-        )
-
-        RecentTransactionsCard(
-            monthTransactions = monthTransactions,
-            customDisplayName = customDisplayName,
-            onNavigateToFinanzas = onNavigateToFinanzas
         )
     }
 }

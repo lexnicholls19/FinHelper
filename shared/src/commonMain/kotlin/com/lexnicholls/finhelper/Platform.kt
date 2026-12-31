@@ -18,6 +18,10 @@ expect fun savePreference(key: String, value: String)
 
 expect fun getPreference(key: String, defaultValue: String): String
 
+expect fun savePreference(key: String, value: Boolean)
+
+expect fun getPreference(key: String, defaultValue: Boolean): Boolean
+
 expect fun zipBytes(entries: Map<String, ByteArray>): ByteArray
 
 @androidx.compose.runtime.Composable
